@@ -49,8 +49,9 @@ def test_mc_defaults_and_target_lumi(catalog_dir, write_config):
     ("name: 'my rates'\ninput: {ntuples: DataNano}\n", "not a valid name"),
     ("input: {ntuples: DataNano}\n", "missing key 'name'"),
     ("name: m\ninput: {ntuples: DataNano, produce: {raw: DataRaw}}\n", "exactly one"),
-    ("name: m\ninput: {produce: {raw: DataRaw}}\n", "not implemented yet"),
+    ("name: m\ninput: {produce: {raw: DataRaw}}\n", "missing key 'hlt_config'"),
     ("name: m\ninput: {produce: {raw: DataRaw, menu: x}}\n", "unknown key"),
+    ("name: m\ninput: {produce: {raw: DataRaw, hlt_config: nope.py, output: out}}\n", "make it with hltGetConfiguration"),
     ("name: m\ninput: {ntuples: NoSuchNano}\n", "no ntuples entry"),
     ("name: m\ninput: {ntuples: DataRaw}\n", "that is a RAW entry"),
     ("name: m\ninput: {ntuples: TodoNano}\n", "TODO"),
@@ -139,3 +140,35 @@ def test_example_configs_load():
     assert examples
     for path in examples:
         load_measurement(path)
+
+
+def _hlt_py(tmp_path):
+    path = tmp_path / "hlt.py"
+    path.write_text("# hltGetConfiguration /dev/CMSSW_16_0_0/GRun --data --no-output --process MYHLT\n")
+    return path
+
+
+def test_produce_config(catalog_dir, write_config, tmp_path):
+    hlt = _hlt_py(tmp_path)
+    meas = load_measurement(write_config(f"""
+        name: prod
+        input:
+          produce: {{raw: ProdRaw, hlt_config: {hlt}, output: {tmp_path}/ntuples, l1_prescale_column: 1}}
+        batch: {{proxy: {tmp_path}/x509up}}
+    """), catalog_dir)
+    assert meas.ntuples is None and meas.produce["hlt_config"] == str(hlt)
+    assert meas.produce["files_per_job"] == 1 and meas.produce["threads"] == 1
+    assert meas.produce["flavour"] == "longlunch" and meas.produce["l1_prescale_column"] == 1
+    assert meas.counting["format"] == "edm" and meas.batch["proxy"] == f"{tmp_path}/x509up"
+    assert meas.raw.id == "ProdRaw" and meas.lumi_mask is not None
+    assert "produce" in meas.settings()["input"]
+
+
+def test_produce_config_needs_data_with_datasets(catalog_dir, write_config, tmp_path):
+    hlt = _hlt_py(tmp_path)
+    with pytest.raises(ConfigError, match="not supported yet"):
+        load_measurement(write_config(f"name: p\ninput: {{produce: {{raw: McRaw, hlt_config: {hlt}, output: o}}}}\n"),
+                         catalog_dir)
+    with pytest.raises(ConfigError, match="no 'datasets'"):
+        load_measurement(write_config(f"name: p\ninput: {{produce: {{raw: DataRaw, hlt_config: {hlt}, output: o}}}}\n"),
+                         catalog_dir)

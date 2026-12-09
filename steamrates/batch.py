@@ -1,7 +1,12 @@
-"""submit: run the counting jobs of a work dir that are not done yet.
+"""submit: run the jobs of a work dir that are not done yet.
 
     python3 -m steamrates submit WORKDIR --local [-j 8] [--jobs 0-3,7] [--rerun-done]
     python3 -m steamrates submit WORKDIR --condor [--jobs 0-3,7] [--rerun-done] [--dry-run] [--wait]
+
+For a measurement with ``input.produce``, ``submit`` runs the ntuple production jobs
+(``WORKDIR/prod/``) until the counting stage is prepared (``prepare`` again when the production
+is done), then the counting jobs. ``--production`` selects the production jobs explicitly (e.g. to
+rerun failed ones after ``prepare --allow-incomplete``).
 
 Only jobs without a valid partial result are run (see ``status``), so ``submit`` can simply be
 repeated after failures. Jobs that are still queued or running in HTCondor are skipped; held jobs
@@ -37,6 +42,10 @@ from .jobstatus import STATES, attempt_path, compact_ids, condor_queue, job_stat
 from .workdir import WorkDir, write_json
 
 
+# More production jobs than this run locally only if chosen explicitly (--jobs): each takes ~40 min.
+MAX_LOCAL_PRODUCTION = 5
+
+
 def default_parallel():
     return max(1, min(8, (os.cpu_count() or 2) // 2))
 
@@ -46,12 +55,16 @@ def run_local(wd, jobs, n_parallel, python=sys.executable):
     env = dict(os.environ)
     env["PYTHONPATH"] = wd.code_dir + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
 
+    def command(job):
+        if job.get("kind") == "produce":
+            return [python, "-m", "steamrates.prodrun", wd.job_json(job["id"]), "--config", wd.p("run_cfg.py"),
+                    "-o", job["output"]]
+        return [python, "-m", "steamrates.jobrun", wd.job_json(job["id"]), "-o", wd.partial(job["id"])]
+
     def one(job):
         start = time.time()
         with open(log_path(wd, job["id"]), "w") as log:
-            proc = subprocess.Popen([python, "-m", "steamrates.jobrun", wd.job_json(job["id"]),
-                                     "-o", wd.partial(job["id"])],
-                                    stdout=log, stderr=subprocess.STDOUT, env=env, cwd=wd.path)
+            proc = subprocess.Popen(command(job), stdout=log, stderr=subprocess.STDOUT, env=env, cwd=wd.path)
             # wait4 instead of wait: also gives the resource usage of this child (peak memory)
             _, status, usage = os.wait4(proc.pid, 0)
             proc.returncode = os.waitstatus_to_exitcode(status)
@@ -114,8 +127,12 @@ def submit(wd, local=True, n_parallel=None, only=None, rerun_done=False, dry_run
         print(f"{wd}: submitted {len(todo)} of {len(states)} jobs to condor cluster {record['cluster']} "
               f"(schedd pool {record['schedd_pool']}, flavour {record['flavour']}, "
               f"{record['request_memory_mb']} MB, CMSSW {record['cmssw_base']})")
-        print(f"  progress: python3 -m steamrates status {wd}")
+        top = os.path.dirname(wd.path) if os.path.basename(wd.path) == "prod" else wd.path   # production stage
+        print(f"  progress: python3 -m steamrates status {top}")
         return job_states(wd)
+    if only is None and len(todo) > MAX_LOCAL_PRODUCTION and todo[0].get("kind") == "produce":
+        raise SystemExit(f"error: {len(todo)} ntuple production jobs (~40 min each) would run on this machine; "
+                         f"use --condor, or select up to a few jobs with --jobs")
     n_parallel = n_parallel or default_parallel()
     print(f"{wd}: running {len(todo)} of {len(states)} jobs locally, {n_parallel} at a time", flush=True)
     run_local(wd, todo, n_parallel)
@@ -152,6 +169,19 @@ def wait_condor(wd, poll_s=60, grace_s=180):
         time.sleep(poll_s)
 
 
+def stage_workdir(wd, production=False):
+    """The work dir whose jobs ``submit`` runs: the production stage (``prod/``) while the counting
+    stage is not prepared (or with ``production``), else the counting stage."""
+    if production or (wd.prod.is_prepared() and not wd.is_prepared()):
+        if not wd.prod.is_prepared():
+            raise SystemExit(f"error: {wd} has no prepared production stage")
+        print(f"{wd}: ntuple production jobs (prod/)")
+        return wd.prod
+    if not wd.is_prepared():
+        raise SystemExit(f"error: {wd} is not a prepared work dir (run 'prepare' first)")
+    return wd
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="python3 -m steamrates submit", description=__doc__.split("\n\n")[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -166,10 +196,9 @@ def main(argv=None):
     p.add_argument("--dry-run", action="store_true", help="condor: write the submit files, do not submit")
     p.add_argument("--wait", action="store_true", help="condor: wait until no job is queued or running")
     p.add_argument("--poll", type=int, default=60, help="condor --wait: seconds between queue checks (default: 60)")
+    p.add_argument("--production", action="store_true", help="run the ntuple production jobs (input.produce)")
     args = p.parse_args(argv)
-    wd = WorkDir(args.workdir)
-    if not wd.is_prepared():
-        raise SystemExit(f"error: {wd} is not a prepared work dir (run 'prepare' first)")
+    wd = stage_workdir(WorkDir(args.workdir), args.production)
     states = submit(wd, local=args.local, n_parallel=args.parallel,
                     only=parse_ids(args.jobs) if args.jobs else None, rerun_done=args.rerun_done,
                     dry_run=args.dry_run)

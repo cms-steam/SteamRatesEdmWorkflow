@@ -18,8 +18,25 @@ input:                          # exactly one of `ntuples` and `produce`
   #   hlt_menu: /dev/CMSSW_16_0_0/GRun/V62
   #   complete: true              # every RAW file of the counted lumi sections was processed
   #   lumi_json: null             # or a JSON of the complete lumi sections
-  # C) produce the ntuples from a catalog RAW input first (not implemented yet)
-  # produce: {raw: ..., cmssw_base: ..., hlt_menu: ..., global_tag: ..., l1: ..., output: nano, keep_ntuples: ...}
+  # C) produce old-style EDM ntuples (TriggerResults of a re-run HLT menu) from a catalog RAW input
+  #    first (data only for now; steamrates.produce). The work dir gets a production stage prod/.
+  # produce:
+  #   raw: Run2026D_403663_EphemeralHLTPhysics   # catalog RAW ID (or an inline RAW mapping); needs
+  #                                              # `datasets` (DAS) and `lumi_json`
+  #   hlt_config: hlt.py          # REQUIRED: made by you with hltGetConfiguration, e.g.
+  #                               #   hltGetConfiguration /dev/CMSSW_16_0_0/GRun --full --offline --no-output
+  #                               #     --data --process MYHLT --type GRun --prescale 2p0E34+ZeroBias+HLTPhysics
+  #                               #     --globaltag 160X_dataRun3_HLT_v1 --max-events -1 > hlt.py
+  #   output: /eos/user/x/xyz/ntuples/my_measurement   # REQUIRED: directory for the ntuples hlt_<job>.root
+  #                               #   (on EOS if the work dir is on EOS: condor eossubmit)
+  #   file_list: null             # RAW file list made with 'steamrates filelist'; default: the RAW
+  #                               #   entry's file_list, else DAS is asked (saved in prod/inputs/)
+  #   files_per_job: 1            # RAW files per production job
+  #   threads: 1                  # cmsRun threads; 1 = reproducible HLT prescales (one event stream)
+  #   l1_prescale_column: null    # index of a tighter L1 prescale column to emulate (L1TGlobalPrescaler,
+  #                               #   applyColumnRatios; see steamrates.prodcfg)
+  #   flavour: longlunch          # HTCondor job flavour of the production jobs (~40 min per RAW file)
+  #   request_memory_mb: 3000
 
 target_lumi: null               # data: default = the RAW entry's lumi; MC cross_section: default =
                                 # its target_lumi; not allowed for bunch_crossing samples
@@ -44,7 +61,9 @@ jobs:
 batch:                          # HTCondor (lxplus)
   flavour: espresso             # espresso, microcentury, longlunch, workday, tomorrow, testmatch, nextweek
   request_memory_mb: 2000
-  proxy: auto                   # auto: use the grid proxy if inputs are read via xrootd outside EOS
+  proxy: null                   # grid proxy for jobs that read files via xrootd (production jobs always):
+                                # a copy the batch nodes can read, e.g. made with
+                                #   voms-proxy-init --voms cms --valid 192:00 --out /afs/cern.ch/user/<l>/<user>/private/x509up
   cmssw_base: null              # release for the jobs' environment; null = $CMSSW_BASE, else the
                                 # CMSSW area that contains this steamrates checkout
 

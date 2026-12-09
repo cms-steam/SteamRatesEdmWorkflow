@@ -31,8 +31,8 @@ def test_dry_run_writes_submit_files(catalog_dir, write_config, tmp_path, monkey
     assert "partial.root = partials/$(job_name).root" in text
     assert "log                     = logs/condor/cluster_$(ClusterId).log" in text
     assert f'MY.SteamratesWorkdir    = "{wd.path}"' in text
-    assert "use_x509userproxy" not in text            # local test files: no proxy
-    assert f"$(ClusterId).$(ProcId) {tmp_path}" in text
+    assert "use_x509userproxy" not in text
+    assert f"$(ClusterId).$(ProcId) {tmp_path} none" in text   # local test files: no proxy
     queue_file = text.strip().splitlines()[-1].split(" from ")[1]
     assert open(wd.p(queue_file)).read().split("\n")[:4] == ["0 job_0000", "1 job_0001", "2 job_0002", "3 job_0003"]
     assert os.access(wd.p("condor", "run_job.sh"), os.X_OK)
@@ -52,10 +52,22 @@ def test_parse_queue():
 
 
 def test_needs_proxy():
-    assert not condor.needs_proxy({"proxy": "auto"}, ["/eos/cms/store/a.root", "root://eoscms.cern.ch//eos/cms/a.root"])
-    assert condor.needs_proxy({"proxy": "auto"}, ["root://cms-xrd-global.cern.ch//store/a.root"])
-    assert condor.needs_proxy({"proxy": True}, ["/eos/a.root"])
-    assert not condor.needs_proxy({"proxy": False}, ["root://cms-xrd-global.cern.ch//store/a.root"])
+    count = lambda *files: [{"files": list(files)}]   # noqa: E731
+    assert not condor.needs_proxy(count("/eos/cms/store/a.root", "root://eoscms.cern.ch//eos/cms/a.root"))
+    assert condor.needs_proxy(count("root://cms-xrd-global.cern.ch//store/a.root"))
+    assert condor.needs_proxy([{"kind": "produce", "files": ["/store/data/x.root"]}])   # RAW via xrootd
+    assert condor.proxy_path({"proxy": "/afs/x/private/x509up"}) == "/afs/x/private/x509up"
+    assert condor.proxy_path({"proxy": "auto"}) is None and condor.proxy_path({"proxy": True}) is None
+
+
+def test_check_proxy_paths():
+    import pytest
+    with pytest.raises(condor.CondorError, match="batch.proxy is not set"):
+        condor.check_proxy(None)
+    with pytest.raises(condor.CondorError, match="cannot read"):
+        condor.check_proxy("/tmp/x509up_u1")
+    with pytest.raises(condor.CondorError, match="does not exist"):
+        condor.check_proxy("/nonexistent-dir/x509up")
 
 
 def test_states_with_queue_and_empty_partial(catalog_dir, write_config, tmp_path, monkeypatch):

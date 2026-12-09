@@ -6,6 +6,9 @@ Equivalent to ``prepare``, ``submit --local`` (or ``submit --condor --wait``) an
 Running it again only runs the jobs that are not done yet, and merges again (e.g. after changing
 merge settings with ``--force``). With ``--condor`` it waits for the jobs (Ctrl-C stops waiting;
 the jobs keep running, and running the command again continues).
+
+With ``input.produce`` it first runs the ntuple production jobs and waits for them, then prepares
+and runs the counting (``--allow-incomplete``: count even if some production jobs failed).
 """
 
 from __future__ import annotations
@@ -16,7 +19,7 @@ import sys
 
 from .batch import default_parallel, submit, wait_condor
 from .inputs import InputError
-from .jobstatus import print_status
+from .jobstatus import STATES, print_status
 from .merge import MergeError, merge
 from .prepare import prepare
 from .results import print_summary, write_results
@@ -32,12 +35,32 @@ def main(argv=None):
     p.add_argument("--poll", type=int, default=60, help="--condor: seconds between queue checks (default: 60)")
     p.add_argument("--force", action="store_true", help="update a work dir prepared with other settings/inputs")
     p.add_argument("--catalog", help="sample catalog directory")
+    p.add_argument("--allow-incomplete", action="store_true",
+                   help="input.produce: count the ntuples of the done production jobs even if others failed")
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s: %(message)s")
-    try:
-        wd, _ = prepare(args.config, args.workdir, force=args.force, catalog_dir=args.catalog)
-    except (ConfigError, InputError) as e:
-        raise SystemExit(f"error: {e}") from None
+
+    def do_prepare():
+        try:
+            return prepare(args.config, args.workdir, force=args.force, catalog_dir=args.catalog,
+                           allow_incomplete=args.allow_incomplete)[0]
+        except (ConfigError, InputError) as e:
+            raise SystemExit(f"error: {e}") from None
+
+    wd = do_prepare()
+    if not wd.is_prepared():            # input.produce: produce the ntuples first
+        states = submit(wd.prod, local=not args.condor, n_parallel=args.parallel)
+        if args.condor:
+            states = wait_condor(wd.prod, args.poll)
+            print_status(wd.prod, states, tail=3, title=f"{wd} production (ntuples)")
+        if not all(s == "done" for _, s, _ in states) and not args.allow_incomplete:
+            counts = {s: sum(st == s for _, st, _ in states) for s in STATES}
+            print(f"The production is not complete ({counts['done']} of {len(states)} jobs done): fix the problem "
+                  "and repeat the command (only those jobs run again), or add --allow-incomplete.")
+            return 1
+        wd = do_prepare()
+        if not wd.is_prepared():
+            return 1
     states = submit(wd, local=not args.condor, n_parallel=args.parallel)
     if args.condor:
         states = wait_condor(wd, args.poll)

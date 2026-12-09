@@ -13,6 +13,10 @@ mask). Otherwise it is
   * **missing**: no attempt yet.
 Every attempt leaves ``logs/job_<id>.log`` and ``logs/job_<id>.attempt.json`` (exit code, times,
 executor).
+
+Production jobs (``input.produce``, in ``WORKDIR/prod/``) are **done** when their last attempt
+(same job definition) succeeded and their ntuple exists and is not empty. ``status`` shows the
+production stage first, then the counting stage (once it is prepared).
 """
 
 from __future__ import annotations
@@ -46,8 +50,39 @@ def log_tail(path, n=5):
     return lines[-n:]
 
 
+def _read_attempt(wd, job):
+    """The job's last attempt record if it belongs to this job definition, else None."""
+    path = attempt_path(wd, job["id"])
+    if not os.path.exists(path):
+        return None
+    try:
+        attempt = read_json(path)
+    except (OSError, ValueError):
+        return None
+    return attempt if attempt.get("key") == job["key"] else None
+
+
+def production_job_state(wd, job, queue=None):
+    """``(state, detail)`` of one production job (its output is ``job["output"]``)."""
+    if queue and job["id"] in queue:
+        state, reason, batch_id = queue[job["id"]]
+        return state, f"condor job {batch_id}" + (f": {reason}" if reason else "")
+    attempt = _read_attempt(wd, job)
+    if attempt is None:
+        return "missing", ""
+    if attempt.get("exit_code") != 0:
+        where = str(attempt.get("executor")) + (f" {attempt['batch_id']}" if attempt.get("batch_id") else "")
+        return "failed", f"exit code {attempt.get('exit_code')} ({where}, {attempt.get('host')})"
+    out = job["output"]
+    if os.path.exists(out) and os.path.getsize(out) > 0:
+        return "done", ""
+    return "missing", f"the last attempt succeeded, but {out} is missing or empty"
+
+
 def job_state(wd, job, queue=None):
     """``(state, detail)`` of one job; ``queue``: condor queue states (``condor.queue_states``)."""
+    if job.get("kind") == "produce":
+        return production_job_state(wd, job, queue)
     path = wd.partial(job["id"])
     if os.path.exists(path) and os.path.getsize(path) > 0:
         try:
@@ -124,10 +159,11 @@ def parse_ids(text):
     return out
 
 
-def print_status(wd, states, show_all=False, tail=5):
+def print_status(wd, states, show_all=False, tail=5, title=None):
     by_state = {s: [j for j, st, _ in states if st == s] for s in STATES}
     n = len(states)
-    print(f"{wd}: {n} jobs  " + "  ".join(f"{s} {len(by_state[s])}" for s in STATES if by_state[s] or s == "done"))
+    print(f"{title or wd}: {n} jobs  " + "  ".join(f"{s} {len(by_state[s])}" for s in STATES
+                                                  if by_state[s] or s == "done"))
     for job, state, detail in states:
         if state in ("failed", "invalid", "held"):
             print(f"  {WorkDir.job_name(job['id'])} {state}: {detail}")
@@ -149,10 +185,20 @@ def main(argv=None):
     p.add_argument("--tail", type=int, default=5, help="log lines shown per failed job (default: %(default)s)")
     args = p.parse_args(argv)
     wd = WorkDir(args.workdir)
-    if not wd.is_prepared():
+    if not wd.is_prepared() and not wd.prod.is_prepared():
         raise SystemExit(f"error: {wd} is not a prepared work dir (run 'prepare' first)")
-    by_state = print_status(wd, job_states(wd), args.all, args.tail)
-    return 0 if len(by_state["done"]) == len(wd.jobs()) else 1
+    all_done = True
+    if wd.prod.is_prepared():
+        by_state = print_status(wd.prod, job_states(wd.prod), args.all, args.tail,
+                                title=f"{wd} production (ntuples)")
+        all_done = len(by_state["done"]) == len(wd.prod.jobs())
+        if not wd.is_prepared():
+            print("  counting: not prepared yet; when the production is done, run 'prepare' again "
+                  "(or 'run'), or 'prepare --allow-incomplete' to count the done jobs only")
+            return 1
+    by_state = print_status(wd, job_states(wd), args.all, args.tail,
+                            title=f"{wd} counting" if wd.prod.is_prepared() else None)
+    return 0 if all_done and len(by_state["done"]) == len(wd.jobs()) else 1
 
 
 if __name__ == "__main__":

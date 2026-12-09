@@ -14,6 +14,8 @@ time from one checkout::
     logs/                     job logs
     condor/                   submit files and the list of submitted clusters
     results/                  normalized rates (merge)
+    prod/                     measurements with ``input.produce`` only: the ntuple production stage,
+                              a work dir of its own with the same layout (steamrates.produce)
 
 A job's ``key`` is the sha1 of what it counts (files, counting options, lumi mask). If the work dir
 is prepared again with changed settings, partials of jobs whose key did not change are kept.
@@ -23,6 +25,8 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import tarfile
 
 JOB_SCHEMA = "steamrates.job/1"
 WORKDIR_SCHEMA = "steamrates.workdir/1"
@@ -40,6 +44,19 @@ def write_json(path, obj):
 def read_json(path):
     with open(path) as f:
         return json.load(f)
+
+
+def snapshot_code(wd):
+    """Copy the steamrates package into the work dir (and a tarball of it for batch jobs), so that
+    editing the checkout while jobs run does not affect them."""
+    package = os.path.dirname(os.path.abspath(__file__))
+    target = os.path.join(wd.code_dir, "steamrates")
+    shutil.rmtree(wd.code_dir, ignore_errors=True)
+    shutil.copytree(package, target, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.tmp-*"))
+    tmp = f"{wd.code_tar}.tmp-{os.getpid()}"
+    with tarfile.open(tmp, "w:gz") as tar:
+        tar.add(target, arcname="steamrates")
+    os.replace(tmp, wd.code_tar)
 
 
 class WorkDir:
@@ -90,6 +107,11 @@ class WorkDir:
 
     def partial(self, job_id):
         return self.p(self.partial_relpath(job_id))
+
+    @property
+    def prod(self):
+        """The production stage (``input.produce``): a work dir of its own in ``prod/``."""
+        return WorkDir(self.p("prod"))
 
     def make_dirs(self):
         for d in ("inputs", "jobs", "partials", "logs", "condor", "results"):

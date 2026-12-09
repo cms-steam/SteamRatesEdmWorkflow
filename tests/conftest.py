@@ -16,6 +16,11 @@ raw:
     type: data
     lumi_json: json/golden.json
     normalization: {mode: data, prescale: 100, n_datasets: 2, lumi: 2.0}
+  ProdRaw:
+    type: data
+    datasets: [/PhysA/Run2026X-v1/RAW, /PhysB/Run2026X-v1/RAW]
+    lumi_json: json/golden.json
+    normalization: {mode: data, prescale: 100, n_datasets: 2, lumi: 2.0}
   McRaw:
     type: mc
     normalization: {mode: cross_section, xsec_pb: 50.0, filter_eff: 0.5, target_lumi: 7.5}

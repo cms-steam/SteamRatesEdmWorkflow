@@ -1,6 +1,12 @@
 """prepare: measurement config -> work dir with one job file per counting job.
 
-    python3 -m steamrates prepare meas.yaml -w WORKDIR [--force] [--catalog DIR] [-j THREADS]
+    python3 -m steamrates prepare meas.yaml -w WORKDIR [--force] [--catalog DIR] [-j THREADS] [--allow-incomplete]
+
+With ``input.produce`` the ntuples are produced first: ``prepare`` sets up the production stage in
+``WORKDIR/prod/`` (steamrates.produce), and the counting stage (the steps below) only once every
+production job is done; run it again then (``run`` does this by itself). ``--allow-incomplete``
+prepares the counting with the done production jobs only (lumi sections of missing RAW files are
+left out).
 
 Steps:
   1. read and validate the config, resolve the input against the sample catalog (steamrates.config);
@@ -28,15 +34,15 @@ import logging
 import os
 import shutil
 import sys
-import tarfile
 
 from . import __version__
+from . import produce
 from .config import exclude_patterns, load_measurement
 from .inputs import InputError, check_files, expand_inputs
 from .provenance import git_state
 from .readers import detect_format, make_reader
 from .schema import ConfigError
-from .workdir import JOB_SCHEMA, WORKDIR_SCHEMA, WorkDir, split_jobs, write_json
+from .workdir import JOB_SCHEMA, WORKDIR_SCHEMA, WorkDir, snapshot_code, split_jobs, write_json
 
 log = logging.getLogger("steamrates.prepare")
 
@@ -92,18 +98,6 @@ def job_key(files, args, lumi_mask):
         kept.append(args[i])
         i += 1
     return hashlib.sha1(json.dumps([files, kept, lumi_mask], sort_keys=True).encode()).hexdigest()
-
-
-def snapshot_code(wd):
-    """Copy the steamrates package into the work dir (and a tarball of it for batch jobs)."""
-    package = os.path.dirname(os.path.abspath(__file__))
-    target = os.path.join(wd.code_dir, "steamrates")
-    shutil.rmtree(wd.code_dir, ignore_errors=True)
-    shutil.copytree(package, target, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.tmp-*"))
-    tmp = f"{wd.code_tar}.tmp-{os.getpid()}"
-    with tarfile.open(tmp, "w:gz") as tar:
-        tar.add(target, arcname="steamrates")
-    os.replace(tmp, wd.code_tar)
 
 
 def _changed_settings(old, new):
@@ -178,12 +172,25 @@ def _reuse_partials(wd, jobs):
              os.path.relpath(stale_dir, wd.path) if leftovers else "-")
 
 
-def prepare(config_path, workdir, force=False, catalog_dir=None, threads=None):
-    """Prepare (or update) a work dir. Returns ``(WorkDir, changed)``."""
+def prepare(config_path, workdir, force=False, catalog_dir=None, threads=None, allow_incomplete=False):
+    """Prepare (or update) a work dir. Returns ``(WorkDir, changed)``.
+
+    With ``input.produce``, the counting stage is prepared only when the production is done (or
+    ``allow_incomplete``); ``WorkDir.is_prepared()`` tells whether it was."""
     meas = load_measurement(config_path, catalog_dir)
     for w in meas.warnings:
         log.warning(w)
     wd = WorkDir(workdir)
+    if meas.produce is not None:
+        _, prod_changed = produce.prepare_production(meas, wd, force=force)
+        entry, prod_states = produce.counting_ntuples(meas, wd, allow_incomplete)
+        if entry is None:
+            n_done = sum(state == "done" for _, state, _ in prod_states)
+            print(f"Production: {n_done} of {len(prod_states)} jobs done. Next: 'python3 -m steamrates submit {wd} "
+                  f"--condor' (or --local), 'status {wd}'. When the production is done, run 'prepare' again to "
+                  "prepare the counting ('run' does all of it).")
+            return wd, prod_changed
+        meas = load_measurement(config_path, catalog_dir, produced=entry)
     settings = meas.settings()
     settings_sha1 = meas.settings_sha1()
 
@@ -315,12 +322,15 @@ def main(argv=None):
     p.add_argument("--force", action="store_true", help="update a work dir prepared with other settings/inputs")
     p.add_argument("--catalog", help="sample catalog directory (default: the config's 'catalog' or sample_catalog/)")
     p.add_argument("-j", "--threads", type=int, help="threads for opening the input files (default: jobs.check_threads)")
+    p.add_argument("--allow-incomplete", action="store_true",
+                   help="input.produce: prepare the counting although some production jobs are not done")
     p.add_argument("-v", "--verbose", action="store_true")
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(name)s %(levelname)s: %(message)s")
     try:
-        prepare(args.config, args.workdir, force=args.force, catalog_dir=args.catalog, threads=args.threads)
+        prepare(args.config, args.workdir, force=args.force, catalog_dir=args.catalog, threads=args.threads,
+                allow_incomplete=args.allow_incomplete)
     except (ConfigError, InputError) as e:
         raise SystemExit(f"error: {e}") from None
     return 0

@@ -16,6 +16,8 @@ campaign. IDs are unique across all files. Each file has two optional sections::
         description: free text
         datasets: [/EphemeralHLTPhysics0/Run2026D-v1/RAW, ...]   # documentation (DAS later)
         inputs: [<glob, file or list file>, ...]                # where the RAW files are
+        file_list: filelists/<id>.json      # optional: RAW files + lumi sections from DAS, made with
+                                            # 'steamrates filelist' (used by input.produce; else DAS is asked)
         selection_paths: [HLT_EphemeralPhysics]  # path(s) selecting the events (information)
         lumi_json: json/json_403663.txt     # data: selected lumi sections (relative to this file)
         runs: [403663]                      # data, optional: default = the runs of lumi_json
@@ -89,8 +91,8 @@ NORMALIZATION_KEYS = {
     "bunch_crossing": ("mode", "n_bunches"),
 }
 MODES_FOR_TYPE = {"data": ("data",), "mc": ("cross_section", "bunch_crossing")}
-RAW_KEYS = ("type", "description", "datasets", "selection_paths", "inputs", "lumi_json", "runs", "normalization",
-            "production", "notes")
+RAW_KEYS = ("type", "description", "datasets", "selection_paths", "inputs", "file_list", "lumi_json", "runs",
+            "normalization", "production", "notes")
 NTUPLE_KEYS = ("raw", "format", "inputs", "process", "l1_process", "weight_branch", "cmssw", "hlt_menu",
                "l1_menu", "global_tag", "produced_by", "date", "complete", "lumi_json", "description", "notes")
 NTUPLE_FORMATS = ("edm", "nano")
@@ -144,6 +146,7 @@ class RawEntry:
     inputs: list = field(default_factory=list)
     lumi_json: str | None = None        # absolute path
     runs: list | None = None
+    file_list: str | None = None        # absolute path
     production: dict = field(default_factory=dict)
     notes: str = ""
     base_dir: str = "."                 # relative input paths are relative to this
@@ -168,6 +171,7 @@ class RawEntry:
                    selection_paths=str_list(d, "selection_paths", where, default=[]),
                    inputs=str_list(d, "inputs", where, default=[]),
                    lumi_json=lumi_json, runs=runs,
+                   file_list=_abs(value(d, "file_list", (str, type(None)), where, default=None), base_dir),
                    production=value(d, "production", (dict, type(None)), where, default=None) or {},
                    notes=value(d, "notes", (str,), where, default=""),
                    base_dir=base_dir, source=source)
@@ -186,7 +190,8 @@ class RawEntry:
 
     def to_dict(self):
         d = {"id": self.id, "type": self.type, "description": self.description, "datasets": self.datasets,
-             "selection_paths": self.selection_paths, "inputs": self.inputs, "lumi_json": self.lumi_json, "runs": self.runs,
+             "selection_paths": self.selection_paths, "inputs": self.inputs, "file_list": self.file_list,
+             "lumi_json": self.lumi_json, "runs": self.runs,
              "normalization": self.normalization, "production": self.production, "notes": self.notes,
              "source": self.source}
         return {k: v for k, v in d.items() if v not in (None, "", [], {})}
