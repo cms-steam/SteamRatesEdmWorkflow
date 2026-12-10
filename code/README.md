@@ -1,232 +1,175 @@
-# steamrates: rate measurements from trigger ntuples
+# steamrates: the code
 
-New implementation of the counting and merging steps (step 2) of the STEAM rate workflow. It lives
-next to the legacy scripts in `Rates/` until it has replaced them.
+This page is for people who change the code. To run measurements, start with the
+[README](../README.md) and [docs/WORKFLOW.md](../docs/WORKFLOW.md).
 
-Status (2026-11-13): **counting** and **merging** (normalized rates, JSON + CSV) are implemented and
-validated. The sample catalog, measurement configs, `prepare` (work dir + job files), running the
-jobs locally or on HTCondor (`submit --local|--condor`, `run`), `status`, `merge` and `plots`
-(tables and figures) are implemented.
-
-## Measurements in short
-
-1. Pick an input from the **sample catalog** (`sample_catalog/`, maintained by STEAM). It lists the
-   central RAW inputs with everything the normalization needs (prescale, lumi, lumi JSON; MC: cross
-   section or number of bunches), and the ntuples made from them (CMSSW, HLT menu, process). The
-   schema is documented in `catalog.py`.
-   ```bash
-   python3 -m steamrates catalog list
-   python3 -m steamrates catalog show Run2026D_403663_HLTPhysics_PromptNano
-   ```
-2. Write a **measurement config** for one input: catalog ntuples, or your own ntuples plus the
-   catalog RAW entry they were made from. Examples are in `examples/`; `examples/reference.yaml`
-   lists every key with its default.
-3. **Prepare** a work dir: checks the config, expands and de-duplicates the input files, opens them
-   (events, format, runs), checks the trigger bits of the first file, and writes one job file per
-   counting job.
-   ```bash
-   python3 -m steamrates prepare steamrates/examples/rates_403663_PromptNano.yaml -w /eos/user/x/xyz/rates/403663
-   ```
-   Running it again does nothing if nothing changed. After changing settings, `--force` updates
-   the work dir and keeps the partial results of jobs that did not change.
-4. **Run the jobs** and check them. Only jobs without a valid partial result run, so after a
-   failure, fix the cause and repeat the command.
-   ```bash
-   python3 -m steamrates submit <workdir> --local -j 8
-   python3 -m steamrates submit <workdir> --condor        # lxplus HTCondor (EOS work dirs: eossubmit, automatic)
-   python3 -m steamrates status <workdir>            # done / running / queued / held / failed (+ log tail) / invalid / missing
-   python3 -m steamrates run <config> -w <workdir> -j 8   # prepare + submit --local + merge
-   python3 -m steamrates run <config> -w <workdir> --condor   # the same on HTCondor (waits for the jobs)
-   ```
-   Example: the 403663 baseline (3534 EDM files, 13.6M events) takes ~3 min with `-j 8` on lxplus,
-   and about the same on HTCondor (28 jobs, 3.2 min from submission to the last job, incl. queueing).
-
-   **HTCondor** (`condor.py`): one cluster per `submit`, with the config's `batch` settings (job
-   flavour, memory, grid proxy, CMSSW area; default `$CMSSW_BASE` or the release of this checkout).
-   Jobs unpack the work dir's code snapshot, run in a CMSSW environment on the batch node, and bring
-   their outputs back by condor file transfer, to the same places as the local executor, so AFS and
-   EOS work dirs should behave the same (so far tested from EOS work dirs only). A job that fails
-   returns an empty partial (shown as `failed` by `status`, with its log tail) instead of going on
-   hold; jobs that condor stops (memory, time) are `held` with condor's reason, and `submit` removes
-   and resubmits them. `submit` never resubmits jobs that are still queued or running. Files:
-   `condor/` (wrapper, submit files, `submissions.json`), `logs/job_<id>.log`, `logs/condor/`
-   (condor log and stderr).
-5. **Merge** the partial results into normalized rates (`run` does this at the end):
-   ```bash
-   python3 -m steamrates merge <workdir>                  # -> <workdir>/results/
-   python3 -m steamrates merge <workdir> --allow-missing  # use the finished jobs only (flagged incomplete)
-   ```
-   The merge refuses to run while jobs are missing, if an input file was counted twice, or if a
-   combination table does not reproduce the counters of its event loop. Results:
-   `summary.json` (input, normalization, totals, checks, warnings), `paths_hlt`, `paths_l1`,
-   `datasets`, `streams` (JSON + CSV), `paths_without_dataset.json`, `excluded_paths.json` and the
-   overlap matrices `overlaps_*.json`.
-   - Split datasets and streams (EGamma0-5, written round robin to stay below the bandwidth of a
-     stream) appear twice: `datasets_split`/`streams_split` give what each one writes (from its
-     `Dataset_` path, or estimated from the menu's dataset prescale when the ntuples lack that bit);
-     `datasets`/`streams` combine them (EGamma = EGamma0 + ... + EGamma5), with pure rates and overlaps.
-   - Excluded paths (`merge.exclude`, plus HLT_Physics and HLT_EphemeralPhysics by default) are left
-     out of the totals and the pure rates; they keep their own rate and stay in the dataset/stream
-     rates and overlaps.
-   - The dataset and stream tables have a `bandwidth_mb_per_s` column; event sizes are not known yet,
-     so it is 0 for now.
-
-   The formats are documented in `results.py`; the normalization in `normalize.py`; categories
-   (standard/parking/scouting/other from the stream names), split datasets and the pure rate
-   definitions in `maps.py`. The 403663 baseline merges in ~20 s with < 300 MB.
-6. **Plots**: tables and figures for talks and quick looks, from `<workdir>/results/` only:
-   ```bash
-   python3 -m steamrates plots <workdir> [--top 10] [--path HLT_IsoMu24 --path HLT_Mu50]   # -> <workdir>/plots/
-   ```
-   Top-N tables of HLT paths, L1 seeds, datasets and streams; output rates by category; pure vs
-   shared rate of the datasets; the overlap of scouting with standard + parking; stream x stream and
-   dataset x dataset overlap matrices; for chosen paths, the paths with the largest overlap (bars
-   and matrix). PNG + PDF, and `index.html` with all figures. Items that fire in nearly every event
-   of the sample (e.g. datasets containing HLT_Physics in HLTPhysics data) are left out and named in
-   a footnote. The functions (`Results`, `Overlap`, `fig_*`) can be reused in notebooks.
-
-Each counting job also fills **old-style per-path counters** in the event loop (count, pure count,
-HLT/L1 totals; `counters.py`). They cross-check the combination table, and with
-`counting: {table: false}` (`count --no-table`) they replace it for very large samples where the
-table would be big (MC with nearly one combination per event).
-
-## Idea
-
-A counting job doesn't compute rates. For every event it reads the trigger bits (HLT paths and, if
-the ntuple has them, L1 seeds) and stores each **distinct combination of fired bits** once, with the
-number of events (MC: sum of weights and sum of squared weights). All rate-like numbers are sums
-over these rows and are computed at merge time:
-- path, dataset, stream and group rates;
-- pure rates;
-- overlaps;
-- prescaled rates.
-
-Changing a map or a prescale therefore never requires re-reading the ntuples. The docstring of
-`patterns.py` has a worked example.
-
-## Usage
-
-Run from the repository root inside a CMSSW environment (`cmsenv`). Only uproot, awkward and
-numpy are needed; PyROOT/FWLite are not used.
-
-```bash
-# STEAM step-1 ntuples (EDM files with TriggerResults of the re-run HLT)
-python3 -m steamrates.count --lumi-json Rates/Json/json_<run>.txt --sample EphemeralHLTPhysics \
-    --input-list files_0.txt -o partial_0.root
-
-# NanoAOD data / MC (MC: per-event weights from genWeight)
-python3 -m steamrates.count --lumi-json golden.json --sample HLTPhysics -o p.root /eos/cms/store/.../*.root
-python3 -m steamrates.count --weight-branch genWeight --sample VBFHToMuMu -o vbf.root --input-list vbf.txt
-
-# Look at / add up partial results (raw counts; no normalization yet)
-python3 -m steamrates.summary partial_*.root --pure-reference '^HLT_' --top 30 --csv counts.csv
+```text
+code/
+  steamrates/     the Python package
+  tests/          unit tests (pytest; synthetic files, no EOS, grid or CMSSW jobs needed)
+  validation/     comparisons with the legacy workflow and with FWLite (need real files)
 ```
 
-`python3 -m steamrates.count --help` lists all options:
-- `--format edm|nano` (auto-detected by default);
-- `--process`: the process of the HLT results. Needed when a file has HLT results of several
-  processes: EDM files with several TriggerResults (e.g. `MYHLT`), or re-HLT NanoAOD with
-  `HLT` and `HLT2` bits;
-- `--l1-process` (NanoAOD, for files with L1 bits of several processes);
-- `--bits-include` / `--bits-exclude` (NanoAOD branch selection; by default `Flag_*` and the
-  always-true cmsDriver step paths such as `L1simulation_step` are excluded);
-- `--chunk-size` (default 50000 events; 200k needed ~2x the memory for the same CPU time);
-- `--max-events`;
-- `--allow-duplicate-events`.
+## Running the code
 
-NanoAOD files hold the trigger bits of **every process** that ran paths, and the branch title names
-the process (`Trigger/flag bit (process: HLT2)`). When two processes have a path of the same name,
-one of the branches gets a `_p<process>` suffix. The reader takes the HLT-path bits of one process
-and the L1 bits of one process (in Run-3 PromptReco: `HLT` and `RECO`) and removes the suffix. If
-there is a choice to make and no option is given, it stops with a list of the processes. The chosen
-processes are stored in the partial's metadata (`bit_processes`).
+Everything runs inside `cmsenv` (CMSSW provides uproot, awkward, numpy, scipy, matplotlib and
+PyYAML; PyROOT/FWLite are not used, except in `validation/check_edm_reader_fwlite.py`). Nothing has
+to be built.
 
-Safety features:
-- **Duplicate input files are refused**, also when the same file appears under two names (for
-  example `/eos/cms/store/...` and `root://.../store/...`).
-- **Repeated events are an error by default.** A repeated (run, lumi, event) usually means
-  overlapping inputs.
-- **The output is written atomically.** It goes to a temporary file next to `-o` and is then
-  renamed, and nothing else is written. Jobs of different measurements can run in parallel in the
-  same directory.
+- `./steamrates <command>` (repository root) puts `code/` on the Python path and calls
+  `steamrates.__main__`. The command table is `COMMANDS` in `__main__.py`: command name →
+  module (and function; default `main(argv)`).
+- Without the launcher: `PYTHONPATH=code python3 -m steamrates <command>`, or
+  `python3 -m steamrates.<subpackage>.<module>` for modules with their own `main`.
+- Jobs do not use the checkout: `prepare` copies the package into the work dir (`WORKDIR/code/`,
+  `code.tar.gz`), and the jobs run `python3 -m steamrates.jobs.jobrun` from that copy. Editing the
+  code while jobs run is safe; to test a change in jobs, prepare a new work dir.
 
 ## Package layout
 
-| module | content |
+One folder per step of the workflow; each folder's `__init__.py` lists its modules.
+
+| Module | Content |
 |---|---|
-| `__main__.py` | `python3 -m steamrates <command>`: run, prepare, submit, status, merge, plots, catalog, count, summary |
-| `catalog.py` | sample catalog: RAW inputs and ntuples (schema in the docstring) |
-| `config.py` | measurement config: validation, resolution against the catalog |
-| `prepare.py` | command line: config → work dir with job files |
-| `workdir.py` | work-dir layout, job splitting |
-| `inputs.py` | input specs (globs, list files, LFNs), duplicate removal, per-file checks, `open_root` (xrootd) |
-| `schema.py` | YAML validation helpers (unknown keys, types, `TODO` placeholders) |
-| `provenance.py` | git state of the code and catalog |
-| `batch.py` | command line `submit`: local executor, HTCondor submission (`condor.py`), waiting for condor jobs |
-| `condor.py` | HTCondor executor: job wrapper, submit files, eossubmit environment, queue states, held jobs |
-| `jobstatus.py` | command line `status`: done / running / queued / held / failed / invalid / missing |
-| `jobrun.py` | runs one job of a work dir (used by the executors; `--attempt` writes the attempt record) |
-| `run.py` | command line `run`: prepare + submit (--local or --condor) + merge |
-| `plots.py` | command line `plots`: tables and figures of the merged results, HTML gallery |
-| `counters.py` | old-style per-bit counters (cross-check of the table; fallback with `--no-table`) |
-| `count.py` | command line: input files → one partial result |
-| `summary.py` | command line: inspect / add up partial results |
-| `merge.py` | command line `merge`: partial results -> normalized rates (checks, two passes over the partials) |
-| `normalize.py` | data / MC cross-section / MC bunch-crossing normalization, constants (f_rev, LS length) |
-| `maps.py` | bit kinds, datasets/streams, categories from stream names, pure-rate reference groups |
-| `rates.py` | streaming accumulator: per-path/dataset/stream sums, pure and shared sums, totals, overlaps |
-| `results.py` | output files (JSON, CSV) and the printed summary |
-| `readers/edm.py` | `edm::TriggerResults` + event IDs decoded from raw bytes (byte layouts documented in the module) |
-| `readers/nano.py` | NanoAOD flat `HLT_*`/`L1_*`/... bool branches, `genWeight`, LuminosityBlocks/Runs trees |
-| `readers/base.py` | reader interface (`EventChunk`, `FileInfo`) |
-| `rootbytes.py` | helpers to decode ROOT-serialized bytes |
-| `menu.py` | HLT menu from the file's `ParameterSets` tree: path names, datasets, streams, prescales |
-| `lumimask.py` | vectorized lumi-JSON selection |
-| `patterns.py` | `PatternTable`: the combination table (build, add, remap menus, CSR form in blocks, per-bit totals, pure counts) |
-| `partial.py` | partial-result file format (read/write) and `merge_partials` |
+| `__init__.py` | package overview; `PACKAGE_DIR`, `REPO_DIR`, `__version__` |
+| `__main__.py` | the `steamrates` command: dispatches to the modules below |
+| `run.py` | command `run`: prepare + submit + (production, prepare again) + merge |
+| `plots.py` | command `plots`: tables and figures of the merged results, HTML gallery; reusable `Results`, `Overlap`, `fig_*` |
+| **`setup/`** | **from a config to a work dir** |
+| `setup/config.py` | measurement config: spec of every key with defaults and checks, resolution against the catalog, `DEFAULT_EXCLUDE` |
+| `setup/catalog.py` | sample catalog: RAW inputs and ntuples (schema in the docstring); command `catalog` |
+| `setup/schema.py` | YAML validation helpers (unknown keys, types, `TODO` placeholders), `ConfigError` |
+| `setup/inputs.py` | input specs (globs, list files, LFNs), duplicate removal, per-file checks, `open_root` (local or xrootd) |
+| `setup/lumimask.py` | vectorized lumi-JSON selection |
+| `setup/workdir.py` | work-dir layout, job splitting, code snapshot, git state |
+| `setup/prepare.py` | command `prepare`: config → work dir with job files |
+| **`production/`** | **RAW → EDM ntuples (`input.produce`)** |
+| `production/filelist.py` | command `filelist`: RAW file lists with lumi sections from DAS (standard library only; also `scripts/make_filelist.py`) |
+| `production/hltconfig.py` | runs in a subprocess: user's `hlt.py` → `run_cfg.py` with the STEAM settings, `menu_info.json` |
+| `production/produce.py` | production stage `prod/`: jobs, complete lumi sections, catalog entry; command `testjob` |
+| **`counting/`** | **ntuples → one partial result per job** |
+| `counting/count.py` | command `count`: input files → partial result (event loop) |
+| `counting/combinations.py` | `CombinationTable`: the combination table (build, add, remap menus, CSR blocks, per-bit totals, pure counts; worked example in the docstring) |
+| `counting/counters.py` | old-style per-bit counters (cross-check of the table; replace it with `--no-table`) |
+| `counting/partial.py` | partial-result file format (read/write), `merge_partials`; command `inspect` |
+| `counting/readers/edm.py` | `edm::TriggerResults` + event IDs decoded from raw bytes (byte layouts documented in the module) |
+| `counting/readers/nano.py` | NanoAOD flat `HLT_*`/`L1_*`/... bool branches, process selection by branch title, `genWeight`, LuminosityBlocks/Runs trees |
+| `counting/readers/menu.py` | HLT menu from the file's `ParameterSets` tree: path names, datasets, streams, prescales, modules |
+| `counting/readers/rootbytes.py` | helpers to decode ROOT-serialized bytes |
+| `counting/readers/base.py` | reader interface (`EventChunk`, `FileInfo`) |
+| **`jobs/`** | **running the jobs** |
+| `jobs/submit.py` | command `submit`: local executor, HTCondor submission, waiting for condor jobs |
+| `jobs/condor.py` | HTCondor executor: job wrappers (counting, production), submit files, eossubmit environment, queue states, held jobs |
+| `jobs/status.py` | command `status`: done / running / queued / held / failed / invalid / missing, for both stages |
+| `jobs/jobrun.py` | runs one job of a work dir: counting, or `cmsRun` for production (dispatch on the job's `kind`); writes the attempt record |
+| **`merging/`** | **partial results → rates** |
+| `merging/merge.py` | command `merge`: checks, two passes over the partials |
+| `merging/maps.py` | bit kinds, datasets/streams, categories from stream names, split datasets, pure-rate reference groups |
+| `merging/rates.py` | streaming accumulator: per-path/dataset/stream sums, pure and shared sums, totals, overlaps (scipy.sparse) |
+| `merging/normalize.py` | data / MC cross-section / MC bunch-crossing normalization, constants (f_rev, LS length) |
+| `merging/results.py` | output files (JSON, CSV; formats in the docstring) and the printed summary |
+
+## Conventions
+
+- **Imports are absolute** (`from steamrates.counting.partial import read_metadata`), so a module
+  can be moved without breaking relative paths, and `python3 -m steamrates.x.y` works.
+- **Each command module has `main(argv)`** with argparse, and its usage, steps and file formats in
+  the module docstring (shown by `--help`). A new command: write `main`, add it to
+  `__main__.COMMANDS` and to the command list in the package docstring.
+- **Outputs only go where they are asked for** (`-o`, the work dir), written to a temporary file
+  and renamed, so measurements can run in parallel and a crash leaves no half-written file.
+- **Schema ids** are written into every file (`steamrates.job/1`, `steamrates.partial/1`,
+  `steamrates.workdir/1`, `steamrates.filelist/1`, `steamrates.results/1`,
+  `steamrates.overlaps/1`); jobs and partial results are checked when read. Bump the number when a change breaks old
+  readers. (The partial tree is still called `patterns`, the old name of the combination table.)
+- **A new config key:** add it to the spec in `setup/config.py` (type, default, check), to
+  `configs/reference.yaml`, and to a test. If it changes what a job counts, it must enter the job
+  key (`job_key` in `setup/prepare.py`), so that `prepare --force` reruns the affected jobs; merge settings must
+  not.
+- **numpy in CMSSW has no optimized BLAS:** avoid dense matrix products; use `scipy.sparse` (see
+  `merging/rates.py`).
+
+## Tests
+
+```bash
+python3 -m pytest code/tests -p no:cacheprovider       # repository root, in cmsenv: 89 tests, ~1 min
+python3 -m pytest code/tests/test_merge.py -k mc       # a subset
+```
+
+`code/tests/conftest.py` puts `code/` on the Python path. The tests make their own small EDM-like
+and NanoAOD files; `test_produce.py` uses a fake `cmsRun` and a stub for the HLT config step, so
+no grid proxy, DAS or CMSSW job is needed. `-p no:cacheprovider` avoids a `.pytest_cache` in the
+checkout.
+
+## Validation scripts
+
+| Script | Compares |
+|---|---|
+| `validation/check_edm_reader_fwlite.py FILES` | the raw-byte EDM reader against FWLite, event by event (path names, accept bits, run/lumi/event). Run it when a new CMSSW release or production might change the `TriggerResults`/`EventAuxiliary` layout. |
+| `validation/compare_legacy_counts.py` | total and pure counts per path against a legacy `nomaps` output (`output.path.misc.csv`) |
+| `validation/compare_legacy_maps.py` | dataset and stream counts against legacy `somemaps`/`allmaps` outputs, using only the legacy jobs that have all their outputs |
+
+Usage is in each script's docstring (run them from the repository root).
 
 ## Partial-result file
 
-The file is written by uproot with zstd compression. It contains three objects.
+The output of one counting job (`counting/partial.py`), written by uproot with zstd compression:
 
-**`metadata`**: a TObjString holding a JSON document with:
-- the bit names;
-- the sample label;
-- the menu (name, datasets, streams, prescale table);
-- the lumi mask;
-- the inputs, with event counts per file;
-- totals and MC sums (`genEventSumw`, ...);
-- the command line, host, version and runtime.
+- **`metadata`**: a TObjString with a JSON document: the bit names, the sample label, the menu
+  (name, datasets, streams, prescale table), the lumi mask, the inputs with event counts per file,
+  totals and MC sums (`genEventSumw`, ...), the counter definitions, the job ID and key, and the
+  command line, host, version and runtime.
+- **`patterns`**: a TTree with one entry per distinct combination of fired bits: `fired` (the
+  indices of the fired bits), `count`, `sumw`, `sumw2`. Missing with `--no-table`.
+- **`lumis`**: a TTree with one entry per (run, lumi section): `n_events` (selected events) and
+  `in_file` (listed in the input's LuminosityBlocks tree). Lumi sections are counted per sample at
+  merge time, each (run, lumi) once, however many jobs it was spread over.
+- **`counters`**: a TTree with one entry per bit: count, pure count and their weighted sums, filled
+  in the event loop.
 
-**`patterns`**: a TTree with one entry per distinct combination, with branches:
-- `fired`: the indices of the fired bits;
-- `count`, `sumw`, `sumw2`.
+`./steamrates inspect partial_*.root` prints or exports the raw counts.
 
-**`lumis`**: a TTree with one entry per (run, lumi section), with branches:
-- `n_events`: the number of selected events;
-- `in_file`: whether the lumi section is listed in the input's LuminosityBlocks tree.
+## `count` details
 
-Lumi sections are counted per `--sample` at merge time, each (run, lumi) once, however many jobs it
-was spread over.
+`./steamrates count --help` lists all options. Notes:
+- `--process`: the process of the HLT results. Needed when a file has HLT results of several
+  processes: EDM files with several TriggerResults (e.g. `MYHLT`), or re-HLT NanoAOD with `HLT`
+  and `HLT2` bits. `--l1-process`: the same for L1 bits in NanoAOD.
+- NanoAOD files hold the trigger bits of **every process** that ran paths, and the branch title
+  names the process (`Trigger/flag bit (process: HLT2)`). When two processes have a path of the same
+  name, one of the branches gets a `_p<process>` suffix. The reader takes the HLT-path bits of one
+  process and the L1 bits of one process (in Run-3 PromptReco: `HLT` and `RECO`) and removes the
+  suffix. If there is a choice and no option is given, it stops with a list of the processes. The
+  chosen processes are stored in the partial's metadata (`bit_processes`).
+- `--bits-include` / `--bits-exclude`: NanoAOD branch selection; by default `Flag_*` and the
+  always-true cmsDriver step paths such as `L1simulation_step` are excluded.
+- `--chunk-size` (default 50 000 events) bounds the memory; 200 000 needed ~2× the memory for the
+  same CPU time.
+- Duplicate input files are refused, also under two names (`/eos/cms/store/...` and
+  `root://.../store/...`). A repeated (run, lumi, event) is an error unless
+  `--allow-duplicate-events` is given.
 
-## Validation (2026-11-09)
+## Validation history
 
-- **EDM reader vs FWLite, event by event:** accept bits, path names and run/lumi/event agree. Checked
-  on GRunV51/V59/V62 and two HI menus (1001 and 394 paths).
-- **Run 402360, GRunV59, all 1136 files:** compared with the legacy `nomaps` outputs in
-  `Rates/402360_HLTV1p2`. Events (5,721,135) and the total and pure counts of all 999 paths are
-  identical. Lumi sections: 142 unique (the legacy N_LS = 1136 = 8 EphemeralHLTPhysics datasets
-  × 142). Runtime: 63 s with 8 parallel jobs.
-- **Run 403663 HLTPhysics NanoAOD, lumi sections 400–1700:** 556,746 events and 1301 lumi
-  sections; `HLT_IsoMu24` has 2138 counts. These match the earlier independent check.
-- **VBF H→μμ NANOAODSIM with `genWeight`:** the summed weights equal `genEventSumw`, and the
-  per-path weighted sums match a direct numpy calculation.
-- **Phase-2 TTbar re-HLT ntuples** (first version of the common format, 2026-11-10; 90 files,
-  9000 events, HLT bits of the processes `HLT` and `HLT2`): with `--process HLT2` and with
-  `--process HLT`, the total and pure counts of all bits (34 and 31) match a direct numpy
-  calculation. After the change to multi-process selection, Run 403663 NanoAOD and 402360 EDM give
-  the same counts as before. The only difference is that the always-true `L1Reco_step` is no longer
-  in the table.
-- **HTCondor (2026-11-13):** the 403663 baseline (28 jobs) and the Phase-2 TTbar sample (9 jobs),
-  submitted from EOS work dirs (eossubmit): all jobs done, and the merged results (every path,
-  dataset, stream and total) identical to the local runs.
+- **EDM reader vs FWLite (2026-11-09):** path names, accept bits, last-module indices and
+  run/lumi/event agree event by event on GRunV51/V59/V62 and two HI menus (1001 and 394 paths).
+- **Counting vs legacy (2026-11-09/11):** run 402360 GRunV59, all 1136 files: 5,721,135 events and
+  the total and pure counts of all 999 paths identical to the legacy `nomaps` output. Run 403663
+  baseline: identical counts on the 2307 files the legacy `nomaps` jobs had processed. Speed: 20
+  files take 14 s instead of 1079 s with the legacy script (one legacy call per file).
+- **NanoAOD and MC (2026-11-09/10):** run 403663 HLTPhysics NanoAOD and the Phase-2 TTbar re-HLT
+  ntuples (`--process HLT2` and `HLT`) match direct numpy calculations; VBF H→μμ NANOAODSIM: the
+  summed weights equal `genEventSumw`.
+- **Merge (2026-11-12):** 402360 rates = legacy rates × 23.31/23.311 (LS length) within the legacy
+  rounding; 403663 datasets and streams identical to the legacy `somemaps` output wherever the
+  legacy maps match the V63 menu; 403663 PromptNano datasets and streams identical to an independent
+  numpy calculation; online (OMS) comparison of run 403663: most HLT paths and L1 seeds within the
+  statistical errors, outliers understood (PS column, random/calibration seeds).
+- **HTCondor (2026-11-13):** the 403663 baseline (28 jobs), Phase-2 TTbar (9 jobs) and VBF→2ℓ MC
+  (6M events, 32 jobs), from EOS work dirs (eossubmit): merged results identical to the local runs.
+- **Ntuple production (2026-12-10):** 20 production jobs on RAW files of run 403663 (72,779 events):
+  every status word (decision and last-module index) of every path identical to the legacy
+  production; counting our ntuples and the legacy ones gives identical partial results.
+- **Restructure (2026-12-10):** after moving the package to `code/` with subpackages, three
+  measurements (402360 EDM, 403663 PromptNano, Phase-2 TTbar) give identical result files and
+  partials; production prepare + testjob and an HTCondor run were checked again.
