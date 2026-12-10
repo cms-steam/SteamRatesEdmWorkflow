@@ -2,7 +2,7 @@
 
 Usage (repository root, inside cmsenv)::
 
-    python3 validation/check_edm_reader_fwlite.py /eos/.../hlt_7.root [more files]
+    python3 code/validation/check_edm_reader_fwlite.py /eos/.../hlt_7.root [more files]
 
 Compares path names, accept bits and run/lumi/event of every event. Use it whenever a new CMSSW
 release or a new ntuple production might have changed the TriggerResults/EventAuxiliary layout.

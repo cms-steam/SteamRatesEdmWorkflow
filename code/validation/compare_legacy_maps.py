@@ -6,14 +6,14 @@ lost are missing there, so the comparison uses exactly the jobs that have all ou
 
 1. List the input files of the complete legacy jobs::
 
-       python3 validation/compare_legacy_maps.py files <legacy Rates dir> > files.txt
+       python3 code/validation/compare_legacy_maps.py files <legacy Rates dir> > files.txt
 
 2. Count them with steamrates (a measurement whose input is ``files.txt``, e.g. via an own-ntuples
    config) and merge.
 
 3. Compare::
 
-       python3 validation/compare_legacy_maps.py compare <legacy Rates dir> <steamrates work dir>
+       python3 code/validation/compare_legacy_maps.py compare <legacy Rates dir> <steamrates work dir>
 
 The legacy dataset/stream maps come from its ``Menu_HLT.py``, which is usually older than the menu
 in the ntuples. A dataset (stream) is therefore compared only if its legacy path list equals the

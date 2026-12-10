@@ -147,7 +147,7 @@ if [ $rc -eq 0 ]; then
     rc=$?
 fi
 if [ ! -f attempt.json ]; then
-    # prodrun did not get far enough to write it: a minimal record (system python is enough)
+    # jobrun did not get far enough to write it: a minimal record (system python is enough)
     python3 - "$JOB.json" "$rc" "$BATCH_ID" <<'EOF' || echo "{\"exit_code\": $rc, \"executor\": \"condor\"}" > attempt.json
 import json, socket, sys
 job = json.load(open(sys.argv[1]))
@@ -294,7 +294,7 @@ def submit_file_text(wd, queue_file, batch, cmssw_area, proxy, stamp, kind="coun
     if produce:
         lines += [
             "transfer_input_files    = code.tar.gz, run_cfg.py, jobs/$(job_name).json",
-            "transfer_output_files   = attempt.json",      # the job copies its ntuple itself (prodrun)
+            "transfer_output_files   = attempt.json",      # the job copies its ntuple itself (jobs.jobrun)
             'transfer_output_remaps  = "attempt.json = logs/$(job_name).attempt.json"',
         ]
     else:
