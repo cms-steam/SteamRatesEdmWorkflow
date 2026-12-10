@@ -1,11 +1,12 @@
 """File lists of CMS datasets with the lumi sections of every file, from DAS.
 
-    python3 -m steamrates filelist -d /EphemeralHLTPhysics0/Run2026D-v1/RAW [-d ...] \\
+    ./steamrates filelist -d /EphemeralHLTPhysics0/Run2026D-v1/RAW [-d ...] \\
         (--lumi-json json_403663.txt | --run 403663 [--run ...]) -o files.json [--txt files.txt]
 
 This module only needs the Python standard library and ``dasgoclient`` (in every CMSSW environment,
-also /cvmfs/cms.cern.ch/common/dasgoclient), so it also works on its own:
-``python3 steamrates/filelist.py ...``. DAS needs a valid grid proxy (``voms-proxy-init --voms cms``).
+also /cvmfs/cms.cern.ch/common/dasgoclient), so it also works on its own, without cmsenv:
+``scripts/make_filelist.py ...`` (same options). DAS needs a valid grid proxy
+(``voms-proxy-init --voms cms``).
 
 **One DAS query per dataset and run** returns every file of the run together with its lumi sections::
 
@@ -237,8 +238,8 @@ def summarize(doc, selected=None, n_datasets=None):
     return lines
 
 
-def main(argv=None):
-    p = argparse.ArgumentParser(prog="python3 -m steamrates filelist", description=__doc__.split("\n\n")[0],
+def main(argv=None, prog="steamrates filelist"):
+    p = argparse.ArgumentParser(prog=prog, description=__doc__.split("\n\n")[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog=__doc__.split("\n\n", 1)[1])
     p.add_argument("-d", "--dataset", action="append", required=True, help="dataset name (repeat for several)")
