@@ -35,7 +35,7 @@ import os
 import shutil
 import sys
 
-from . import __version__
+from . import PACKAGE_DIR, __version__
 from . import produce
 from .config import exclude_patterns, load_measurement
 from .inputs import InputError, check_files, expand_inputs
@@ -277,7 +277,7 @@ def prepare(config_path, workdir, force=False, catalog_dir=None, threads=None, a
         "schema": WORKDIR_SCHEMA,
         "created": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "steamrates_version": __version__,
-        "code_git": git_state(os.path.dirname(os.path.abspath(__file__))),
+        "code_git": git_state(PACKAGE_DIR),
         "catalog": {"dir": meas.catalog_dir, "git": git_state(meas.catalog_dir) if meas.catalog_dir else None},
         "config_path": meas.config_path,
         "config_sha1": hashlib.sha1(meas.config_text.encode()).hexdigest(),

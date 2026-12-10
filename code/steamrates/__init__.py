@@ -12,4 +12,12 @@ Entry points (run from the repository root):
     python3 -m steamrates.summary  ...   # inspect / sum partial results
 """
 
+import os
+
 __version__ = "0.1.0"
+
+# Where the code lives: PACKAGE_DIR = .../code/steamrates. In a checkout of the repository, REPO_DIR is
+# the repository root (it holds sample_catalog/ and configs/). Inside a work dir's code snapshot or a
+# batch job, REPO_DIR has no meaning and is not used.
+PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
+REPO_DIR = os.path.dirname(os.path.dirname(PACKAGE_DIR))

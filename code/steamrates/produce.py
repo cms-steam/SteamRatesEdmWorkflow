@@ -54,7 +54,7 @@ import time
 
 import yaml
 
-from . import __version__, filelist
+from . import PACKAGE_DIR, __version__, filelist
 from .catalog import NtupleEntry, RawEntry
 from .jobstatus import job_states
 from .provenance import git_state
@@ -129,8 +129,7 @@ def build_run_config(hlt_config, pwd, produce):
     if produce["l1_prescale_column"] is not None:
         cmd += ["--l1-prescale-column", str(produce["l1_prescale_column"])]
     env = dict(os.environ)
-    package_parent = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    env["PYTHONPATH"] = package_parent + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    env["PYTHONPATH"] = os.path.dirname(PACKAGE_DIR) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     t0 = time.time()
     proc = subprocess.run(cmd, capture_output=True, text=True, env=env)
     if proc.returncode != 0:
@@ -275,7 +274,7 @@ def prepare_production(meas, wd, force=False):
         "schema": WORKDIR_SCHEMA, "stage": "production",
         "created": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "steamrates_version": __version__,
-        "code_git": git_state(os.path.dirname(os.path.abspath(__file__))),
+        "code_git": git_state(PACKAGE_DIR),
         "cmssw_version": release, "cmssw_base": os.environ.get("CMSSW_BASE"),
         "settings": settings, "settings_sha1": hashlib.sha1(json.dumps(settings, sort_keys=True).encode()).hexdigest(),
         "hlt_config": {"path": produce["hlt_config"], "sha1": sha1_file(produce["hlt_config"]), **header},

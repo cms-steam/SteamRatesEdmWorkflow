@@ -83,6 +83,7 @@ from dataclasses import dataclass, field
 
 import yaml
 
+from . import REPO_DIR
 from .schema import (TODO, ConfigError, check_id, check_keys, find_todos, str_list, value)
 
 NORMALIZATION_KEYS = {
@@ -99,8 +100,8 @@ NTUPLE_FORMATS = ("edm", "nano")
 
 
 def default_dir():
-    """``sample_catalog/`` next to the ``steamrates`` package (the repository root)."""
-    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sample_catalog")
+    """``sample_catalog/`` at the repository root."""
+    return os.path.join(REPO_DIR, "sample_catalog")
 
 
 def _abs(path, base_dir):

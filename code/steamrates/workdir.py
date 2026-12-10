@@ -28,6 +28,8 @@ import os
 import shutil
 import tarfile
 
+from . import PACKAGE_DIR
+
 JOB_SCHEMA = "steamrates.job/1"
 WORKDIR_SCHEMA = "steamrates.workdir/1"
 
@@ -49,7 +51,7 @@ def read_json(path):
 def snapshot_code(wd):
     """Copy the steamrates package into the work dir (and a tarball of it for batch jobs), so that
     editing the checkout while jobs run does not affect them."""
-    package = os.path.dirname(os.path.abspath(__file__))
+    package = PACKAGE_DIR
     target = os.path.join(wd.code_dir, "steamrates")
     shutil.rmtree(wd.code_dir, ignore_errors=True)
     shutil.copytree(package, target, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.tmp-*"))

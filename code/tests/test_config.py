@@ -136,7 +136,7 @@ def test_lumimask_intersection():
 def test_example_configs_load():
     import glob
     import os
-    examples = glob.glob(os.path.join(os.path.dirname(__file__), "..", "steamrates", "examples", "*.yaml"))
+    examples = glob.glob(os.path.join(os.path.dirname(__file__), "..", "..", "configs", "*.yaml"))
     assert examples
     for path in examples:
         load_measurement(path)

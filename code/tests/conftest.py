@@ -1,14 +1,19 @@
 """Shared fixtures: a small sample catalog and synthetic NanoAOD-like files (no EOS needed).
 
-Run from the repository root inside cmsenv:  python3 -m pytest tests
+Run inside cmsenv (from any directory):  python3 -m pytest code/tests
 """
 
 import json
+import os
+import sys
 import textwrap
 
 import numpy as np
 import pytest
 import uproot
+
+# The steamrates package is in code/, next to this tests/ directory.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 CATALOG = """
 raw:
