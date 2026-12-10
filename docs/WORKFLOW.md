@@ -2,7 +2,7 @@
 
 This page describes the **new** rate workflow, the `steamrates` package (state of November 2026).
 It is a map for people who run measurements, debug them, or change the code. The workflow before
-the rewrite is described in [WORKFLOW_original.md](WORKFLOW_original.md); section 10 lists what
+the rewrite is described in [legacy/WORKFLOW.md](../legacy/WORKFLOW.md); section 10 lists what
 replaced what.
 
 Command details, options and file formats are in [`steamrates/README.md`](../steamrates/README.md)
@@ -438,7 +438,7 @@ There is one pipeline. A sample's kind only changes the event selection and the 
 
 ## 10. What replaced what
 
-| Legacy (see WORKFLOW_original.md) | steamrates |
+| Legacy (see legacy/WORKFLOW.md) | steamrates |
 |---|---|
 | ~10 files with settings (`config_makeCondorJobsData.py`, `config_mergeOutputsData.py`, `triggerstoexclude.py`, ...) | one measurement config + the sample catalog |
 | `Jobs/`, `Results/`, `filesInputData.py` inside the checkout (one measurement at a time) | one work dir per measurement, code snapshot per work dir |
