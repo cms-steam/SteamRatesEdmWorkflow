@@ -7,11 +7,11 @@ measurements, can therefore run at the same time in the same directory.
 Examples (from the repository root, inside a CMSSW environment)::
 
     # current STEAM step-1 ntuples (EDM files with TriggerResults of the re-run HLT)
-    python3 -m steamrates.counting.count --lumi-json Json/json_402360.txt --sample EphemeralHLTPhysics \\
+    ./steamrates count --lumi-json Json/json_402360.txt --sample EphemeralHLTPhysics \\
         --output partial_0.root /eos/.../402360_GRunV59/hlt_0.root /eos/.../hlt_1.root
 
     # NanoAOD, file names read from a text file (one per line), MC weights from genWeight
-    python3 -m steamrates.counting.count --format nano --weight-branch genWeight --sample VBFHToMuMu \\
+    ./steamrates count --format nano --weight-branch genWeight --sample VBFHToMuMu \\
         --input-list files.txt --output vbf_0.root
 
 Steps per input file: open it (``steamrates.counting.readers``), read the events in chunks, keep the events
@@ -91,7 +91,7 @@ def count_duplicate_events(id_blocks):
 # --------------------------------------------------------------------------------------------------
 
 def build_parser():
-    p = argparse.ArgumentParser(prog="python3 -m steamrates.counting.count", description=__doc__.split("\n\n")[0],
+    p = argparse.ArgumentParser(prog="steamrates count", description=__doc__.split("\n\n")[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("inputs", nargs="*", help="input ntuple files (local paths or root:// URLs)")
     p.add_argument("--input-list", action="append", default=[], metavar="FILE",

@@ -1,6 +1,6 @@
 """merge: the partial results of a work dir -> normalized rates (JSON for the website, CSV for Excel).
 
-    python3 -m steamrates merge WORKDIR [--allow-missing] [--from-counters] [-o DIR]
+    ./steamrates merge WORKDIR [--allow-missing] [--from-counters] [-o DIR]
 
 Steps:
   1. Check the jobs (steamrates.jobs.status). All must be done; with ``--allow-missing`` the merge uses
@@ -350,7 +350,7 @@ def merge(workdir, allow_missing=False, from_counters=False, block=None):
 
 def main(argv=None):
     from steamrates.merging.results import print_summary, write_results
-    p = argparse.ArgumentParser(prog="python3 -m steamrates merge", description=__doc__.split("\n\n")[0],
+    p = argparse.ArgumentParser(prog="steamrates merge", description=__doc__.split("\n\n")[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog=__doc__.split("\n\n", 1)[1])
     p.add_argument("workdir")

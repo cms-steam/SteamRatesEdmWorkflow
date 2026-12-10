@@ -1,6 +1,6 @@
 """plots: tables and figures of a merged measurement (PNG + PDF), for talks and quick looks.
 
-    python3 -m steamrates plots WORKDIR [-o DIR] [--top 10] [--path HLT_IsoMu24 ...] [--format png pdf]
+    ./steamrates plots WORKDIR [-o DIR] [--top 10] [--path HLT_IsoMu24 ...] [--format png pdf]
 
 Reads only ``WORKDIR/results/`` (the JSON files written by ``merge``) and writes into
 ``WORKDIR/plots/`` (or ``-o``):
@@ -635,7 +635,7 @@ def write_index(out_dir, names, res, fmt="png"):
 </style></head>
 <body><main>
 <h1>{html.escape(res.summary.get("measurement", ""))}</h1>
-<p class="context">{html.escape(res.context())}. Written by <code>python3 -m steamrates plots</code> from the merged
+<p class="context">{html.escape(res.context())}. Written by <code>./steamrates plots</code> from the merged
 results; click a figure for full size.</p>
 {chr(10).join(items)}
 </main></body></html>
@@ -690,7 +690,7 @@ def make_all(results_dir, out_dir, top=10, paths=None, formats=("png", "pdf"), p
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="python3 -m steamrates plots", description=__doc__.split("\n\n")[0],
+    p = argparse.ArgumentParser(prog="steamrates plots", description=__doc__.split("\n\n")[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split("\n\n", 1)[1])
     p.add_argument("workdir", help="work dir (uses WORKDIR/results) or a results directory")
     p.add_argument("-o", "--output", help="output directory (default: WORKDIR/plots)")

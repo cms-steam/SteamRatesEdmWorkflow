@@ -68,8 +68,8 @@ complete lumi sections only.
 
 Command line::
 
-    python3 -m steamrates catalog list [--catalog DIR]
-    python3 -m steamrates catalog show ID [--catalog DIR]
+    ./steamrates catalog list [--catalog DIR]
+    ./steamrates catalog show ID [--catalog DIR]
 """
 
 from __future__ import annotations
@@ -325,7 +325,7 @@ def _norm_summary(n):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="python3 -m steamrates catalog", description="Browse the sample catalog.")
+    p = argparse.ArgumentParser(prog="steamrates catalog", description="Browse the sample catalog.")
     p.add_argument("action", choices=("list", "show"))
     p.add_argument("id", nargs="?", help="entry to show")
     p.add_argument("--catalog", help="catalog directory (default: %(default)s)", default=default_dir())

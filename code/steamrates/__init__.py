@@ -1,15 +1,23 @@
-"""steamrates: HLT/L1 rate estimation for CMS STEAM.
+"""steamrates: HLT and L1 rate measurements for CMS STEAM.
 
-The package replaces the counting step (step 2) of the legacy SteamRatesEdmWorkflow scripts.
+Usage: ``./steamrates <command> [options]`` from the repository root (``./steamrates --help`` lists
+the commands; see the top-level README.md and docs/WORKFLOW.md).
 
 Main idea: a counting job does not compute rates directly. It reads the trigger bits of every event
 and stores each *distinct combination* of fired triggers once, together with how often it occurred
-(see ``steamrates.counting.combinations``). Rates, dataset/stream/group rates, pure rates and overlaps are all
-derived from these "combination tables" at merge time.
+(see ``steamrates.counting.combinations``). Rates, dataset/stream rates, pure rates and overlaps are
+all derived from these "combination tables" at merge time.
 
-Entry points (run from the repository root):
-    python3 -m steamrates.counting.count    ...   # ntuple files -> one partial result (ROOT file)
-    python3 -m steamrates.counting.partial  ...   # inspect / sum partial results
+The package has one folder per step of the workflow (each folder's __init__.py lists its modules):
+
+    setup/       measurement config + sample catalog -> work dir with one file per job
+    production/  optional: RAW -> re-run HLT menu -> EDM ntuples (input.produce)
+    counting/    ntuple files -> one partial result per job
+    jobs/        running the jobs locally or on HTCondor, job states
+    merging/     partial results -> normalized rates (JSON + CSV)
+    plots.py     tables and figures of the merged results
+    run.py       prepare + jobs + merge in one command
+    __main__.py  the command dispatcher
 """
 
 import os

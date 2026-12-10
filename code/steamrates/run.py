@@ -1,6 +1,6 @@
 """run: prepare a work dir, run all its jobs and merge the results.
 
-    python3 -m steamrates run meas.yaml -w WORKDIR [-j 8 | --condor] [--force] [--catalog DIR]
+    ./steamrates run meas.yaml -w WORKDIR [-j 8 | --condor] [--force] [--catalog DIR]
 
 Equivalent to ``prepare``, ``submit --local`` (or ``submit --condor --wait``) and ``merge``.
 Running it again only runs the jobs that are not done yet, and merges again (e.g. after changing
@@ -27,7 +27,7 @@ from steamrates.setup.schema import ConfigError
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="python3 -m steamrates run", description=__doc__.split("\n\n")[0])
+    p = argparse.ArgumentParser(prog="steamrates run", description=__doc__.split("\n\n")[0])
     p.add_argument("config", help="measurement config (YAML)")
     p.add_argument("-w", "--workdir", required=True)
     p.add_argument("-j", "--parallel", type=int, help=f"local jobs at a time (default: {default_parallel()})")

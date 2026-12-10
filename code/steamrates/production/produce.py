@@ -352,10 +352,11 @@ def counting_ntuples(meas, wd, allow_incomplete=False):
         f.write(f"# ntuples of the {len(done)} done production jobs (of {len(states)})\n")
         f.write("".join(job["output"] + "\n" for job in done))
     info = resolved["menu"]
+    hlt_menu = info.get("table_name") or resolved["hlt_config"]["menu"]
     entry = NtupleEntry(
-        id=f"{meas.name}.produced", raw=meas.raw if meas.raw.source is None else meas.raw.id, format="edm",
-        inputs=[pwd.p("ntuples.txt")], process=info["process"], cmssw=resolved.get("cmssw_version"),
-        hlt_menu=info.get("table_name") or resolved["hlt_config"]["menu"], global_tag=info.get("global_tag"),
+        id=produced_id(meas.name, hlt_menu), raw=meas.raw if meas.raw.source is None else meas.raw.id,
+        format="edm", inputs=[pwd.p("ntuples.txt")], process=info["process"], cmssw=resolved.get("cmssw_version"),
+        hlt_menu=hlt_menu, global_tag=info.get("global_tag"),
         produced_by="steamrates (input.produce)", date=resolved["created"][:10],
         complete=(not not_done and n_complete == n_selected) or None, lumi_json=pwd.p("complete_ls.json"),
         description=f"re-HLT of {raw.id} with {resolved['hlt_config']['path']}",
@@ -365,6 +366,13 @@ def counting_ntuples(meas, wd, allow_incomplete=False):
     print(f"Production: {len(done)} of {len(states)} jobs done; {n_complete} of {n_selected} selected lumi sections "
           "complete" + (f" ({n_selected - n_complete} left out of the counting)" if n_complete < n_selected else ""))
     return entry, states
+
+
+def produced_id(name, hlt_menu):
+    """Catalog ID of the produced ntuples: ``<measurement name>_<menu>``, e.g.
+    ``prod_test_403663_V63_dev_CMSSW_16_0_0_GRun_V63`` (used by the counting stage and in
+    ``prod/catalog_entry.yaml``)."""
+    return name + "_" + (hlt_menu or "menu").strip("/").replace("/", "_")
 
 
 def write_catalog_entry(pwd, meas, entry, resolved):
@@ -377,10 +385,9 @@ def write_catalog_entry(pwd, meas, entry, resolved):
     hlt = resolved["hlt_config"]
     d["notes"] = (f"{entry.notes}. Made with: {hlt.get('command') or '(hltGetConfiguration command unknown)'}; "
                   f"threads {meas.produce['threads']}, L1 prescale column {meas.produce['l1_prescale_column']}.")
-    name = meas.name + "_" + (entry.hlt_menu or "menu").strip("/").replace("/", "_")
     text = ("# Sample catalog entry of the ntuples produced in this work dir (written by steamrates).\n"
             "# To reuse them in other measurements, copy it into a catalog file below 'ntuples:'.\n"
-            + yaml.safe_dump({name: d}, sort_keys=False, width=120))
+            + yaml.safe_dump({entry.id: d}, sort_keys=False, width=120))
     with open(pwd.p("catalog_entry.yaml"), "w") as f:
         f.write(text)
 
@@ -390,10 +397,10 @@ def write_catalog_entry(pwd, meas, entry, resolved):
 # --------------------------------------------------------------------------------------------------
 
 def main_testjob(argv=None):
-    """``python3 -m steamrates testjob WORKDIR [--job 0] [--events 100]``: run one production job
+    """``./steamrates testjob WORKDIR [--job 0] [--events 100]``: run one production job
     locally on a few events, to check the config and estimate the time and memory per job. The output
     goes to ``prod/test/``; the job's state is not changed."""
-    p = argparse.ArgumentParser(prog="python3 -m steamrates testjob", description=main_testjob.__doc__.split(":", 1)[1])
+    p = argparse.ArgumentParser(prog="steamrates testjob", description=main_testjob.__doc__.split(":", 1)[1])
     p.add_argument("workdir")
     p.add_argument("--job", type=int, default=0, help="job ID (default: %(default)s)")
     p.add_argument("--events", type=int, default=100, help="events to process (default: %(default)s)")

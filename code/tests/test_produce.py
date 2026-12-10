@@ -6,6 +6,7 @@ import os
 import stat
 
 import pytest
+import yaml
 
 from steamrates.jobs import condor
 from steamrates.production import filelist, produce
@@ -121,7 +122,9 @@ def test_production_to_counting(produce_config, catalog_dir, tmp_path, monkeypat
     assert entry.complete is None and entry.lumi_json == wd.prod.p("complete_ls.json")
     listed = [line for line in open(wd.prod.p("ntuples.txt")).read().splitlines() if not line.startswith("#")]
     assert [os.path.basename(x) for x in listed] == ["hlt_0.root", "hlt_1.root", "hlt_2.root"]
-    assert "prod_dev_CMSSW_16_0_0_GRun_V63" in open(wd.prod.p("catalog_entry.yaml")).read()
+    # the counting stage and the catalog entry use the same ID: <measurement>_<menu>
+    assert entry.id == "prod_dev_CMSSW_16_0_0_GRun_V63"
+    assert yaml.safe_load(open(wd.prod.p("catalog_entry.yaml"))).keys() == {entry.id}
 
 
 def test_production_submit_file(produce_config, catalog_dir, tmp_path, monkeypatch):

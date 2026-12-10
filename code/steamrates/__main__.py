@@ -1,4 +1,4 @@
-"""Command-line entry point: ``python3 -m steamrates <command> [options]``.
+"""Command-line entry point: ``./steamrates <command> [options]``.
 
 Commands:
     run       prepare + submit (--local or --condor) + merge, in one command

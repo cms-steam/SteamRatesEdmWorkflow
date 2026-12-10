@@ -1,7 +1,7 @@
 """submit: run the jobs of a work dir that are not done yet.
 
-    python3 -m steamrates submit WORKDIR --local [-j 8] [--jobs 0-3,7] [--rerun-done]
-    python3 -m steamrates submit WORKDIR --condor [--jobs 0-3,7] [--rerun-done] [--dry-run] [--wait]
+    ./steamrates submit WORKDIR --local [-j 8] [--jobs 0-3,7] [--rerun-done]
+    ./steamrates submit WORKDIR --condor [--jobs 0-3,7] [--rerun-done] [--dry-run] [--wait]
 
 For a measurement with ``input.produce``, ``submit`` runs the ntuple production jobs
 (``WORKDIR/prod/``) until the counting stage is prepared (``prepare`` again when the production
@@ -128,7 +128,7 @@ def submit(wd, local=True, n_parallel=None, only=None, rerun_done=False, dry_run
               f"(schedd pool {record['schedd_pool']}, flavour {record['flavour']}, "
               f"{record['request_memory_mb']} MB, CMSSW {record['cmssw_base']})")
         top = os.path.dirname(wd.path) if os.path.basename(wd.path) == "prod" else wd.path   # production stage
-        print(f"  progress: python3 -m steamrates status {top}")
+        print(f"  progress: ./steamrates status {top}")
         return job_states(wd)
     if only is None and len(todo) > MAX_LOCAL_PRODUCTION and todo[0].get("kind") == "produce":
         raise SystemExit(f"error: {len(todo)} ntuple production jobs (~40 min each) would run on this machine; "
@@ -183,7 +183,7 @@ def stage_workdir(wd, production=False):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="python3 -m steamrates submit", description=__doc__.split("\n\n")[0],
+    p = argparse.ArgumentParser(prog="steamrates submit", description=__doc__.split("\n\n")[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog=__doc__.split("\n\n", 1)[1])
     p.add_argument("workdir")

@@ -168,9 +168,9 @@ INSPECT_DOC = """Inspect and add up partial results (no normalization yet; this 
 
 Examples::
 
-    python3 -m steamrates inspect partial_*.root                       # totals + top 25 bits
-    python3 -m steamrates inspect partial_*.root --match '^HLT_Iso' --top 0
-    python3 -m steamrates inspect partial_*.root --csv counts.csv --pure-reference '^HLT_'
+    ./steamrates inspect partial_*.root                       # totals + top 25 bits
+    ./steamrates inspect partial_*.root --match '^HLT_Iso' --top 0
+    ./steamrates inspect partial_*.root --csv counts.csv --pure-reference '^HLT_'
 
 ``--pure-reference REGEX`` adds the "pure" (exclusive) count per bit: events where the bit fired and
 no other bit matching REGEX fired. ``--strip-versions`` merges e.g. ``HLT_IsoMu24_v33`` and
@@ -179,7 +179,7 @@ no other bit matching REGEX fired. ``--strip-versions`` merges e.g. ``HLT_IsoMu2
 
 
 def inspect_parser():
-    p = argparse.ArgumentParser(prog="python3 -m steamrates inspect", description=INSPECT_DOC.split("\n\n")[0],
+    p = argparse.ArgumentParser(prog="steamrates inspect", description=INSPECT_DOC.split("\n\n")[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=INSPECT_DOC)
     p.add_argument("partials", nargs="+", help="partial-result ROOT files")
     p.add_argument("--top", type=int, default=25, help="print the N bits with the most events (0: all)")

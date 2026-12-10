@@ -6,7 +6,7 @@ name: my_measurement            # letters, digits, _ . + -  (also the sample lab
 catalog: null                   # sample catalog directory; null = sample_catalog/ of the repository
 
 input:                          # exactly one of `ntuples` and `produce`
-  # A) central ntuples: an ID from the sample catalog (python3 -m steamrates catalog list)
+  # A) central ntuples: an ID from the sample catalog (./steamrates catalog list)
   ntuples: Run2026D_403663_HLTPhysics_PromptNano
   # B) own ntuples (same keys as a catalog ntuples entry); `raw` is a catalog RAW ID, or a mapping
   #    with the keys of a catalog RAW entry (then the normalization is not reviewed by STEAM)
@@ -19,7 +19,7 @@ input:                          # exactly one of `ntuples` and `produce`
   #   complete: true              # every RAW file of the counted lumi sections was processed
   #   lumi_json: null             # or a JSON of the complete lumi sections
   # C) produce old-style EDM ntuples (TriggerResults of a re-run HLT menu) from a catalog RAW input
-  #    first (data only for now; steamrates.produce). The work dir gets a production stage prod/.
+  #    first (data only for now; steamrates.production.produce). The work dir gets a production stage prod/.
   # produce:
   #   raw: Run2026D_403663_EphemeralHLTPhysics   # catalog RAW ID (or an inline RAW mapping); needs
   #                                              # `datasets` (DAS) and `lumi_json`
@@ -34,7 +34,7 @@ input:                          # exactly one of `ntuples` and `produce`
   #   files_per_job: 1            # RAW files per production job
   #   threads: 1                  # cmsRun threads; 1 = reproducible HLT prescales (one event stream)
   #   l1_prescale_column: null    # index of a tighter L1 prescale column to emulate (L1TGlobalPrescaler,
-  #                               #   applyColumnRatios; see steamrates.prodcfg)
+  #                               #   applyColumnRatios; see steamrates.production.hltconfig)
   #   flavour: longlunch          # HTCondor job flavour of the production jobs (~40 min per RAW file)
   #   request_memory_mb: 3000
 
@@ -67,11 +67,11 @@ batch:                          # HTCondor (lxplus)
   cmssw_base: null              # release for the jobs' environment; null = $CMSSW_BASE, else the
                                 # CMSSW area that contains this steamrates checkout
 
-merge:                          # merge settings (steamrates.merge; categories and pure rates: steamrates.maps)
+merge:                          # merge settings (steamrates.merging.merge; categories and pure rates: steamrates.merging.maps)
   strip_versions: true          # HLT_X_v3 -> HLT_X (merge across menu versions)
   pure_reference: '^HLT_'       # counters filled by the jobs: pure = no other matching path fired;
                                 # merge: the standard paths if the maps have no datasets (Phase-2)
-  default_exclude: true         # also exclude the paths of steamrates' default list (config.DEFAULT_EXCLUDE:
+  default_exclude: true         # also exclude the paths of steamrates' default list (DEFAULT_EXCLUDE in setup/config.py:
                                 # HLT_Physics, HLT_EphemeralPhysics: unbiased events, select the HLTPhysics samples)
   exclude: []                   # more regexes: paths left out of the totals and the pure-rate references
                                 # (they keep their own rate and stay in dataset/stream rates and overlaps);

@@ -1,6 +1,6 @@
 """status: which jobs of a work dir are done, failed or still missing.
 
-    python3 -m steamrates status WORKDIR [--all]
+    ./steamrates status WORKDIR [--all]
 
 A job is **done** when its partial result exists, can be read, and was written by this job (the
 job key stored in the partial matches the job table, i.e. same files, counting options and lumi
@@ -179,7 +179,7 @@ def print_status(wd, states, show_all=False, tail=5, title=None):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="python3 -m steamrates status", description=__doc__.split("\n\n")[0])
+    p = argparse.ArgumentParser(prog="steamrates status", description=__doc__.split("\n\n")[0])
     p.add_argument("workdir")
     p.add_argument("--all", action="store_true", help="also list the done jobs")
     p.add_argument("--tail", type=int, default=5, help="log lines shown per failed job (default: %(default)s)")

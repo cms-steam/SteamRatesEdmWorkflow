@@ -1,5 +1,5 @@
 # STEAM sample catalog: Phase-2 MC.
-# The schema is documented in steamrates/catalog.py. Browse with: python3 -m steamrates catalog list
+# The schema is documented in code/steamrates/setup/catalog.py. Browse with: ./steamrates catalog list
 # target_lumi in units of 1e34 cm^-2 s^-1 (7.5 = ultimate HL-LHC, PU 200).
 # MinBias/NuGun samples at fixed pileup use {mode: bunch_crossing, n_bunches: ...} instead.
 

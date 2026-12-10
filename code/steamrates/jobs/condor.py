@@ -59,7 +59,7 @@ QUEUE_STATES = {1: "queued", 2: "running", 5: "held", 6: "running", 7: "held"}
 SUBMISSIONS = os.path.join("condor", "submissions.json")
 
 RUN_JOB_SH = r"""#!/bin/bash
-# steamrates HTCondor job wrapper (written by 'python3 -m steamrates submit --condor').
+# steamrates HTCondor job wrapper (written by './steamrates submit --condor').
 #     run_job.sh JOB_NAME BATCH_ID CMSSW_BASE [PROXY]
 # Runs in the job's scratch dir, where condor put code.tar.gz and JOB_NAME.json (from jobs/).
 # PROXY: path of the grid proxy (for inputs read via xrootd), or "none".
@@ -111,7 +111,7 @@ exit 0
 
 
 RUN_PROD_SH = r"""#!/bin/bash
-# steamrates HTCondor wrapper of the ntuple production jobs (written by 'python3 -m steamrates submit --condor').
+# steamrates HTCondor wrapper of the ntuple production jobs (written by './steamrates submit --condor').
 #     run_prod.sh JOB_NAME BATCH_ID CMSSW_BASE PROXY OUTPUT
 # Runs in the job's scratch dir, where condor put code.tar.gz, run_cfg.py and JOB_NAME.json (from jobs/).
 # The grid proxy is read from PROXY (a copy where the batch node can read it, e.g. an AFS private
@@ -282,7 +282,7 @@ def submit_file_text(wd, queue_file, batch, cmssw_area, proxy, stamp, kind="coun
     produce = kind == "produce"
     lines = [
         f"# steamrates: {'ntuple production' if produce else 'counting'} jobs of the work dir {wd.path}",
-        f"# written by 'python3 -m steamrates submit --condor' at {stamp}; the jobs are listed in {queue_file}",
+        f"# written by './steamrates submit --condor' at {stamp}; the jobs are listed in {queue_file}",
         "universe                = vanilla",
         f"initialdir              = {wd.path}",
         f"executable              = {wd.p('condor', 'run_prod.sh' if produce else 'run_job.sh')}",

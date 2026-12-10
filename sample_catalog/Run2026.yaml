@@ -1,5 +1,5 @@
 # STEAM sample catalog: Run-2026 collision data.
-# The schema is documented in steamrates/catalog.py. Browse with: python3 -m steamrates catalog list
+# The schema is documented in code/steamrates/setup/catalog.py. Browse with: ./steamrates catalog list
 # Lumi is in units of 1e34 cm^-2 s^-1. "prescale" is the prescale of the sample as a whole: all its
 # datasets together record 1 in "prescale" events (legacy hlt_ps = prescale x n_datasets).
 

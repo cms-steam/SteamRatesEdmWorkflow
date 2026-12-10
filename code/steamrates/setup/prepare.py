@@ -1,6 +1,6 @@
 """prepare: measurement config -> work dir with one job file per counting job.
 
-    python3 -m steamrates prepare meas.yaml -w WORKDIR [--force] [--catalog DIR] [-j THREADS] [--allow-incomplete]
+    ./steamrates prepare meas.yaml -w WORKDIR [--force] [--catalog DIR] [-j THREADS] [--allow-incomplete]
 
 With ``input.produce`` the ntuples are produced first: ``prepare`` sets up the production stage in
 ``WORKDIR/prod/`` (steamrates.production.produce), and the counting stage (the steps below) only once every
@@ -185,7 +185,7 @@ def prepare(config_path, workdir, force=False, catalog_dir=None, threads=None, a
         entry, prod_states = produce.counting_ntuples(meas, wd, allow_incomplete)
         if entry is None:
             n_done = sum(state == "done" for _, state, _ in prod_states)
-            print(f"Production: {n_done} of {len(prod_states)} jobs done. Next: 'python3 -m steamrates submit {wd} "
+            print(f"Production: {n_done} of {len(prod_states)} jobs done. Next: './steamrates submit {wd} "
                   f"--condor' (or --local), 'status {wd}'. When the production is done, run 'prepare' again to "
                   "prepare the counting ('run' does all of it).")
             return wd, prod_changed
@@ -314,7 +314,7 @@ def _print_summary(wd, meas, resolved, jobs):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="python3 -m steamrates prepare", description=__doc__.split("\n\n")[0],
+    p = argparse.ArgumentParser(prog="steamrates prepare", description=__doc__.split("\n\n")[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split("\n\n", 1)[1])
     p.add_argument("config", help="measurement config (YAML)")
     p.add_argument("-w", "--workdir", required=True, help="work dir of the measurement (created if needed)")
