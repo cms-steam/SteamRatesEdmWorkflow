@@ -6,12 +6,12 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from steamrates import normalize
-from steamrates.config import DEFAULT_EXCLUDE
-from steamrates.maps import build_maps, combine_split, stream_category
-from steamrates.patterns import PatternTable
-from steamrates.rates import RateAccumulator, default_overlaps, default_totals
-from steamrates.results import _dataset_records, overlap_document
+from steamrates.merging import normalize
+from steamrates.setup.config import DEFAULT_EXCLUDE
+from steamrates.merging.maps import build_maps, combine_split, stream_category
+from steamrates.counting.combinations import CombinationTable
+from steamrates.merging.rates import RateAccumulator, default_overlaps, default_totals
+from steamrates.merging.results import _dataset_records, overlap_document
 
 BITS = ["HLTriggerFirstPath", "HLT_A_v1", "HLT_B_v2", "HLT_C_v1", "HLT_D_v1", "HLT_E_v3", "HLT_Excl_v1",
         "HLT_Mon_v1", "HLT_NoDs_v1", "DST_S1_v1", "DST_S2_v1", "AlCa_X_v1", "Dataset_D1",
@@ -98,8 +98,8 @@ def test_accumulator_matches_brute_force(weighted):
     acc = RateAccumulator(m, default_totals(m, SETTINGS["totals"]), default_overlaps(m, SETTINGS["overlaps"]), block=97)
     # two tables (two partials), the second with the bits in another order
     perm = rng.permutation(len(BITS))
-    acc.add_table(PatternTable.from_bits(STRIPPED, x[:1500], None if not weighted else w[:1500]))
-    acc.add_table(PatternTable.from_bits([STRIPPED[j] for j in perm], x[1500:][:, perm],
+    acc.add_table(CombinationTable.from_bits(STRIPPED, x[:1500], None if not weighted else w[:1500]))
+    acc.add_table(CombinationTable.from_bits([STRIPPED[j] for j in perm], x[1500:][:, perm],
                                          None if not weighted else w[1500:]))
     W = np.column_stack([np.ones(len(w)), w, w * w])
 
@@ -215,7 +215,7 @@ def split_events(rng, n):
 def dataset_records(bits, menu, x):
     m = build_maps(bits, menu, SPLIT_SETTINGS)
     acc = RateAccumulator(m, default_totals(m, {}), default_overlaps(m, SETTINGS["overlaps"]), block=50)
-    acc.add_table(PatternTable.from_bits(bits, x, None))
+    acc.add_table(CombinationTable.from_bits(bits, x, None))
     sums = SimpleNamespace(datasets=acc.sums["datasets"], streams=acc.sums["streams"],
                            datasets_split=acc.sums["datasets_split"]["fired"],
                            streams_split=acc.sums["streams_split"]["fired"])

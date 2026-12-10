@@ -3,10 +3,10 @@
 import json
 import os
 
-from steamrates import condor
-from steamrates.batch import submit
-from steamrates.jobstatus import job_states
-from steamrates.prepare import prepare
+from steamrates.jobs import condor
+from steamrates.jobs.submit import submit
+from steamrates.jobs.status import job_states
+from steamrates.setup.prepare import prepare
 
 
 def _prepared(catalog_dir, write_config, tmp_path, batch=""):

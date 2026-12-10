@@ -1,4 +1,4 @@
-"""Cross-check the raw-byte EDM reader (steamrates.readers.edm) against FWLite, event by event.
+"""Cross-check the raw-byte EDM reader (steamrates.counting.readers.edm) against FWLite, event by event.
 
 Usage (repository root, inside cmsenv)::
 
@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 import numpy as np  # noqa: E402
 
-from steamrates.readers import EdmReader  # noqa: E402
+from steamrates.counting.readers import EdmReader  # noqa: E402
 
 
 def check(path):

@@ -5,10 +5,10 @@ import os
 
 import pytest
 
-from steamrates.inputs import InputError, canonical_name, check_file, expand_inputs, resolve_lfn
-from steamrates.prepare import prepare
-from steamrates.schema import ConfigError
-from steamrates.workdir import WorkDir, split_jobs
+from steamrates.setup.inputs import InputError, canonical_name, check_file, expand_inputs, resolve_lfn
+from steamrates.setup.prepare import prepare
+from steamrates.setup.schema import ConfigError
+from steamrates.setup.workdir import WorkDir, split_jobs
 
 # ---- inputs -----------------------------------------------------------------------------------------
 
@@ -88,7 +88,7 @@ def test_prepare_data(catalog_dir, write_config, tmp_path):
     assert "--process" not in job["count_args"]        # the synthetic files have no process in the titles
     resolved = wd.resolved()
     assert resolved["inputs"]["n_events"] == 400 and resolved["settings"]["normalization"]["prescale"] == 100
-    assert os.path.exists(os.path.join(wd.code_dir, "steamrates", "count.py")) and os.path.exists(wd.code_tar)
+    assert os.path.exists(os.path.join(wd.code_dir, "steamrates", "counting", "count.py")) and os.path.exists(wd.code_tar)
     # same config again: nothing to do
     _, changed = prepare(config, wd.path, catalog_dir=catalog_dir)
     assert not changed

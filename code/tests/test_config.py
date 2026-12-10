@@ -2,10 +2,10 @@
 
 import pytest
 
-from steamrates.catalog import Catalog
-from steamrates.config import load_measurement
-from steamrates.lumimask import LumiMask
-from steamrates.schema import ConfigError
+from steamrates.setup.catalog import Catalog
+from steamrates.setup.config import load_measurement
+from steamrates.setup.lumimask import LumiMask
+from steamrates.setup.schema import ConfigError
 
 
 def test_repository_catalog_loads():

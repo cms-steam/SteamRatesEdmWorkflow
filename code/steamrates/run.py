@@ -17,13 +17,13 @@ import argparse
 import logging
 import sys
 
-from .batch import default_parallel, submit, wait_condor
-from .inputs import InputError
-from .jobstatus import STATES, print_status
-from .merge import MergeError, merge
-from .prepare import prepare
-from .results import print_summary, write_results
-from .schema import ConfigError
+from steamrates.jobs.submit import default_parallel, submit, wait_condor
+from steamrates.setup.inputs import InputError
+from steamrates.jobs.status import STATES, print_status
+from steamrates.merging.merge import MergeError, merge
+from steamrates.setup.prepare import prepare
+from steamrates.merging.results import print_summary, write_results
+from steamrates.setup.schema import ConfigError
 
 
 def main(argv=None):

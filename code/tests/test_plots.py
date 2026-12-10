@@ -6,8 +6,8 @@ import os
 import numpy as np
 
 from steamrates import plots
-from steamrates.merge import merge
-from steamrates.results import write_results
+from steamrates.merging.merge import merge
+from steamrates.merging.results import write_results
 
 from test_merge import run_measurement
 

@@ -6,13 +6,13 @@ import os
 import numpy as np
 import pytest
 
-from steamrates import count
-from steamrates.batch import submit
-from steamrates.counters import BitCounters
-from steamrates.jobstatus import job_states
-from steamrates.partial import PartialResult
-from steamrates.patterns import PatternAccumulator
-from steamrates.prepare import prepare
+from steamrates.counting import count
+from steamrates.jobs.submit import submit
+from steamrates.counting.counters import BitCounters
+from steamrates.jobs.status import job_states
+from steamrates.counting.partial import PartialResult
+from steamrates.counting.combinations import CombinationAccumulator
+from steamrates.setup.prepare import prepare
 
 NAMES = ["HLT_A_v1", "HLT_B_v2", "HLT_C_v1", "HLT_Physics_v3", "L1_X", "L1_Y", "L1_FinalOR", "DST_Z_v1"]
 EXCLUDE = ["^HLT_Physics$"]
@@ -64,7 +64,7 @@ def test_counters_match_brute_force_and_table(weighted):
     rng = np.random.default_rng(7)
     chunks = random_chunks(rng, weighted)
     counters = BitCounters("^HLT_", EXCLUDE, TOTALS)
-    acc = PatternAccumulator()
+    acc = CombinationAccumulator()
     for names, bits, w in chunks:
         counters.add(names, bits, w)
         acc.add(names, bits, w)

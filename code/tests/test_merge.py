@@ -8,12 +8,12 @@ import numpy as np
 import pytest
 import uproot
 
-from steamrates.batch import submit
-from steamrates.merge import MergeError, merge
-from steamrates.normalize import LS_LENGTH_S
-from steamrates.partial import PartialResult
-from steamrates.prepare import prepare
-from steamrates.results import write_results
+from steamrates.jobs.submit import submit
+from steamrates.merging.merge import MergeError, merge
+from steamrates.merging.normalize import LS_LENGTH_S
+from steamrates.counting.partial import PartialResult
+from steamrates.setup.prepare import prepare
+from steamrates.merging.results import write_results
 
 
 def run_measurement(config, workdir, catalog_dir):

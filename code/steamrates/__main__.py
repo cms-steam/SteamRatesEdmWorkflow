@@ -11,7 +11,7 @@ Commands:
     catalog   browse the sample catalog (list, show ID)
     filelist  RAW files of datasets with their lumi sections, from DAS (standalone)
     count     count trigger bits of ntuple files -> one partial result (what a job runs)
-    summary   inspect / add up partial results (raw counts)
+    inspect   look at / add up partial results (raw counts)
 """
 
 from __future__ import annotations
@@ -21,16 +21,16 @@ import sys
 
 COMMANDS = {
     "run": "steamrates.run",
-    "prepare": "steamrates.prepare",
-    "submit": "steamrates.batch",
-    "testjob": "steamrates.produce:main_testjob",
-    "status": "steamrates.jobstatus",
-    "merge": "steamrates.merge",
+    "prepare": "steamrates.setup.prepare",
+    "submit": "steamrates.jobs.submit",
+    "testjob": "steamrates.production.produce:main_testjob",
+    "status": "steamrates.jobs.status",
+    "merge": "steamrates.merging.merge",
     "plots": "steamrates.plots",
-    "catalog": "steamrates.catalog",
-    "filelist": "steamrates.filelist",
-    "count": "steamrates.count",
-    "summary": "steamrates.summary",
+    "catalog": "steamrates.setup.catalog",
+    "filelist": "steamrates.production.filelist",
+    "count": "steamrates.counting.count",
+    "inspect": "steamrates.counting.partial:main_inspect",
 }
 
 

@@ -7,11 +7,12 @@ import stat
 
 import pytest
 
-from steamrates import condor, filelist, produce
-from steamrates.batch import run_local
-from steamrates.jobstatus import job_states
-from steamrates.prepare import prepare
-from steamrates.schema import ConfigError
+from steamrates.jobs import condor
+from steamrates.production import filelist, produce
+from steamrates.jobs.submit import run_local
+from steamrates.jobs.status import job_states
+from steamrates.setup.prepare import prepare
+from steamrates.setup.schema import ConfigError
 
 DS_A, DS_B = "/PhysA/Run2026X-v1/RAW", "/PhysB/Run2026X-v1/RAW"
 
@@ -40,7 +41,7 @@ def _file_list(path):
 
 @pytest.fixture
 def produce_config(catalog_dir, write_config, tmp_path, monkeypatch):
-    """A measurement with input.produce, prepared with a stub instead of steamrates.prodcfg."""
+    """A measurement with input.produce, prepared with a stub instead of steamrates.production.hltconfig."""
     hlt = tmp_path / "hlt.py"
     hlt.write_text("# hltGetConfiguration /dev/CMSSW_16_0_0/GRun --data --no-output --process MYHLT --prescale 2p0E34\n"
                    "#\n# /dev/CMSSW_16_0_0/GRun/V63 (CMSSW_16_0_6)\n")
@@ -110,7 +111,7 @@ def test_production_to_counting(produce_config, catalog_dir, tmp_path, monkeypat
     assert results == {0: 0, 1: 0, 2: 0, 3: 65}
     states = {job["id"]: state for job, state, _ in job_states(wd.prod, queue=None)}
     assert states == {0: "done", 1: "done", 2: "done", 3: "failed"}
-    meas = __import__("steamrates.config", fromlist=["load_measurement"]).load_measurement(config, catalog_dir)
+    meas = __import__("steamrates.setup.config", fromlist=["load_measurement"]).load_measurement(config, catalog_dir)
     entry, _ = produce.counting_ntuples(meas, wd)
     assert entry is None                                   # not complete, not allowed
     entry, _ = produce.counting_ntuples(meas, wd, allow_incomplete=True)
@@ -152,7 +153,7 @@ def test_production_requires_complete_lumi_sections(produce_config, catalog_dir,
 
 
 def test_command_checks():
-    from steamrates.catalog import RawEntry
+    from steamrates.setup.catalog import RawEntry
     raw = RawEntry(id="r", type="data", normalization={}, datasets=["/EphemeralHLTPhysics0/X/RAW"])
     assert produce.command_checks("hltGetConfiguration /dev/x --data --no-output", raw) == []
     assert any("L1 emulator" in w for w in produce.command_checks("hltGetConfiguration /dev/x --data --l1-emulator uGT", raw))
@@ -164,9 +165,9 @@ def test_command_checks():
 
 
 def test_local_production_needs_explicit_jobs(produce_config, catalog_dir, monkeypatch):
-    from steamrates import batch
+    from steamrates.jobs import submit as submit_module
     config, workdir = produce_config
     wd, _ = prepare(config, workdir, catalog_dir=catalog_dir)
-    monkeypatch.setattr(batch, "MAX_LOCAL_PRODUCTION", 2)
+    monkeypatch.setattr(submit_module, "MAX_LOCAL_PRODUCTION", 2)
     with pytest.raises(SystemExit, match="use --condor"):
-        batch.submit(wd.prod, local=True)
+        submit_module.submit(wd.prod, local=True)

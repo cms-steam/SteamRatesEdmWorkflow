@@ -1,6 +1,6 @@
 """Compare steamrates counts with the legacy workflow's output.path.misc.csv (``nomaps`` mode).
 
-Usage (after ``python3 -m steamrates.summary partial_*.root --pure-reference '^HLT_' --csv new.csv``)::
+Usage (after ``python3 -m steamrates.counting.partial partial_*.root --pure-reference '^HLT_' --csv new.csv``)::
 
     python3 validation/compare_legacy_counts.py new.csv <legacy>/Results/Data/output.path.misc.csv \\
         <legacy>/triggerstoexclude.py
