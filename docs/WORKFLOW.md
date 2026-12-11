@@ -1,18 +1,21 @@
 # SteamRatesEdmWorkflow – how the steamrates workflow fits together
 
-This page describes the **new** rate workflow, the `steamrates` package (state of November 2026).
-It is a map for people who run measurements, debug them, or change the code. The workflow before
-the rewrite is described in [WORKFLOW_original.md](WORKFLOW_original.md); section 10 lists what
-replaced what.
+This page describes the `steamrates` rate workflow (state of December 2026). It is a map for
+people who run measurements, debug them, or change the code. For a step-by-step example, start
+with the [README](../README.md). The workflow before the rewrite is described in
+[legacy/WORKFLOW.md](../legacy/WORKFLOW.md); section 11 lists what replaced what.
 
-Command details, options and file formats are in [`steamrates/README.md`](../steamrates/README.md)
-and in the docstrings of the modules named below.
+More details:
+- every key of a measurement config: [configs/reference.yaml](../configs/reference.yaml);
+- options of a command: `./steamrates <command> --help`;
+- package layout, tests, file formats: [code/README.md](../code/README.md);
+- the modules named below (in `code/steamrates/`) explain themselves in their docstrings.
 
 The diagrams are written in [Mermaid](https://mermaid.js.org/). They render directly on GitHub.
 In VS Code you need a Mermaid-capable Markdown preview, for example the
 "Markdown Preview Mermaid Support" extension.
 
-**Colour key, the same in all diagrams** (as in the original page):
+**Colour key, the same in all diagrams** (as in the legacy page):
 
 | Colour | Meaning |
 |---|---|
@@ -20,20 +23,20 @@ In VS Code you need a Mermaid-capable Markdown preview, for example the
 | 🟦 blue | command or module that runs |
 | ⬜ grey | generated file or directory |
 | 🟪 purple | HTCondor batch step |
-| 🟧 orange | works, but has a known limitation (see [Limitations](#11-limitations-and-open-items)) |
 
 Contents:
 1. [Big picture](#1-big-picture)
 2. [Commands](#2-commands)
 3. [Inputs: sample catalog and measurement config](#3-inputs-sample-catalog-and-measurement-config)
 4. [prepare and the work directory](#4-prepare-and-the-work-directory)
-5. [A counting job](#5-a-counting-job)
-6. [Running the jobs: local and HTCondor](#6-running-the-jobs-local-and-htcondor)
-7. [merge: from partial results to rates](#7-merge-from-partial-results-to-rates)
-8. [Outputs and plots](#8-outputs-and-plots)
-9. [Data vs. MC](#9-data-vs-mc)
-10. [What replaced what](#10-what-replaced-what)
-11. [Limitations and open items](#11-limitations-and-open-items)
+5. [Producing the ntuples](#5-producing-the-ntuples)
+6. [A counting job](#6-a-counting-job)
+7. [Running the jobs: local and HTCondor](#7-running-the-jobs-local-and-htcondor)
+8. [merge: from partial results to rates](#8-merge-from-partial-results-to-rates)
+9. [Outputs and plots](#9-outputs-and-plots)
+10. [Data vs. MC](#10-data-vs-mc)
+11. [What replaced what](#11-what-replaced-what)
+12. [Limitations and open items](#12-limitations-and-open-items)
 
 ---
 
@@ -41,16 +44,19 @@ Contents:
 
 A measurement counts how often each trigger path (HLT paths and, if the ntuples have them, L1
 seeds) fires in a sample of ntuples, and converts the counts into rates. The ntuples are either
-the STEAM EDM ntuples of step 1 (`Prod/`, unchanged so far) or NanoAOD-style ntuples with trigger
-bits (central PromptReco NanoAOD, or the common L1+HLT ntuple format).
+STEAM EDM ntuples with the `TriggerResults` of a re-run HLT menu (`steamrates` can produce them
+from RAW, section 5) or NanoAOD-style ntuples with trigger bits (central PromptReco NanoAOD, or the
+common L1+HLT ntuple format).
 
 ```mermaid
 flowchart LR
     CAT["sample_catalog/*.yaml<br/>RAW inputs + ntuples<br/>(maintained by STEAM)"]
     CFG["measurement config<br/>meas.yaml"]
+    HLT["hlt.py<br/>(hltGetConfiguration)"]
     NT[("ntuples<br/>EDM or NanoAOD")]
 
     subgraph WD ["one work directory per measurement"]
+        PROD{{"optional, input.produce:<br/>RAW to ntuples, one cmsRun job per RAW file<br/>(prod/)"}}
         PREP["prepare<br/>check inputs, split into jobs"]
         JOBS[("jobs/job_N.json")]
         RUN{{"submit --local or --condor<br/>one counting job per group of files"}}
@@ -64,44 +70,49 @@ flowchart LR
 
     CAT --> PREP
     CFG --> PREP
-    NT --> RUN
+    HLT --> PROD
+    PROD --> NT
+    NT --> PREP
 
     classDef cfg fill:#fff3bf,stroke:#e0a800,color:#000
     classDef script fill:#d0ebff,stroke:#1c7ed6,color:#000
     classDef data fill:#e9ecef,stroke:#868e96,color:#000
     classDef condor fill:#e5dbff,stroke:#7048e8,color:#000
-    class CAT,CFG cfg
+    class CAT,CFG,HLT cfg
     class PREP,MERGE,PLOT script
     class JOBS,PART,RES,FIG,NT data
-    class RUN condor
+    class RUN,PROD condor
 ```
 
 The key idea: **a counting job does not compute rates.** It stores every distinct combination of
 fired bits once, with the number of events (MC: the sum of weights and of squared weights). Path,
 dataset and stream rates, pure rates, totals and overlaps are all sums over these rows, computed
 at merge time. Changing a dataset definition, an exclusion or the normalization therefore never
-requires reading the ntuples again (section 5).
+requires reading the ntuples again (section 6).
 
 ---
 
 ## 2. Commands
 
 All commands run from the repository root inside a CMSSW environment (`cmsenv`):
-`python3 -m steamrates <command> ...`. Only uproot, awkward, numpy, scipy and matplotlib are used;
-no PyROOT or FWLite.
+`./steamrates <command> ...`. The counting and merging use only uproot, awkward, numpy, scipy and
+matplotlib, no PyROOT or FWLite; the ntuple production runs `cmsRun`. Modules are given relative to
+`code/steamrates/`.
 
 | Command | What it does | Module |
 |---|---|---|
-| `catalog list` / `catalog show ID` | browse the sample catalog | `catalog.py` |
-| `prepare meas.yaml -w WD` | config → work dir with one job file per counting job | `prepare.py` |
-| `submit WD --local -j 8` | run the jobs that are not done, on this machine | `batch.py` |
-| `submit WD --condor` | the same on HTCondor (lxplus) | `batch.py`, `condor.py` |
-| `status WD` | done / running / queued / held / failed / invalid / missing | `jobstatus.py` |
-| `merge WD` | partial results → normalized rates in `WD/results/` | `merge.py` |
+| `catalog list` / `catalog show ID` | browse the sample catalog | `setup/catalog.py` |
+| `filelist -d DATASET ... -o files.json` | RAW file list with the lumi sections of every file, from DAS | `production/filelist.py` |
+| `prepare meas.yaml -w WD` | config → work dir with one job file per job (production or counting) | `setup/prepare.py`, `production/produce.py` |
+| `testjob WD` | run one production job locally on a few events | `production/produce.py` |
+| `submit WD --local -j 8` | run the jobs that are not done, on this machine | `jobs/submit.py` |
+| `submit WD --condor` | the same on HTCondor (lxplus) | `jobs/submit.py`, `jobs/condor.py` |
+| `status WD` | done / running / queued / held / failed / invalid / missing | `jobs/status.py` |
+| `merge WD` | partial results → normalized rates in `WD/results/` | `merging/merge.py` |
 | `plots WD` | tables and figures in `WD/plots/` | `plots.py` |
-| `run meas.yaml -w WD [--condor]` | prepare + submit + merge in one go | `run.py` |
-| `count ...` | count files into one partial result (what a job runs) | `count.py` |
-| `summary partial*.root` | look at / add up partial results (raw counts) | `summary.py` |
+| `run meas.yaml -w WD [--condor]` | prepare + submit + merge in one go (with the production, if any) | `run.py` |
+| `count ...` | count files into one partial result (what a counting job runs) | `counting/count.py` |
+| `inspect partial*.root` | look at / add up partial results (raw counts) | `counting/partial.py` |
 
 Every command can be repeated safely: `prepare` does nothing if nothing changed, `submit` only runs
 jobs without a valid result, and `merge` and `plots` overwrite their outputs.
@@ -115,15 +126,15 @@ The input of a measurement comes in two parts with different owners:
 - the **sample catalog** (`sample_catalog/*.yaml`, maintained by STEAM): the central RAW inputs
   with everything the normalization needs (data: sample prescale, average luminosity, lumi JSON;
   MC: cross section or number of colliding bunches), and the ntuple sets made from them (path or
-  glob, format, CMSSW, HLT menu, process). The schema is documented in `catalog.py`.
+  glob, format, CMSSW, HLT menu, process). The schema is documented in `setup/catalog.py`.
 - the **measurement config** (one YAML file, written by the user): which input to use, plus
   optional settings for counting, jobs, batch and merge. Every key is checked; an unknown key is an
-  error. `steamrates/examples/reference.yaml` lists every key with its default.
+  error. `configs/reference.yaml` lists every key with its default.
 
 ```mermaid
 flowchart TB
     subgraph CATALOG ["sample_catalog/ (STEAM)"]
-        RAW["RAW entry<br/>dataset, runs, lumi JSON,<br/>normalization: data or MC"]
+        RAW["RAW entry<br/>datasets, runs, lumi JSON,<br/>normalization: data or MC"]
         NTE["ntuples entry<br/>files, format, process,<br/>HLT menu, CMSSW"]
         NTE -->|"made from"| RAW
     end
@@ -131,18 +142,20 @@ flowchart TB
     subgraph CONFIG ["meas.yaml (user)"]
         A["input: ntuples: CATALOG_ID"]
         B["input: ntuples: {raw: CATALOG_ID,<br/>inputs: [my files], ...}"]
+        C["input: produce: {raw: CATALOG_ID,<br/>hlt_config: hlt.py, output: DIR}"]
         S["counting / jobs / batch / merge<br/>(all optional)"]
     end
 
     A -->|"A) central ntuples"| NTE
     B -->|"B) own ntuples of a catalog RAW input"| RAW
+    C -->|"C) produce the ntuples first"| RAW
     RES[("config.resolved.json<br/>every setting filled in,<br/>catalog entries, git state")]
     CONFIG --> RES
     CATALOG --> RES
 
     classDef cfg fill:#fff3bf,stroke:#e0a800,color:#000
     classDef data fill:#e9ecef,stroke:#868e96,color:#000
-    class RAW,NTE,A,B,S cfg
+    class RAW,NTE,A,B,C,S cfg
     class RES data
 ```
 
@@ -155,13 +168,16 @@ input:
 jobs: {events_per_job: 500000}
 ```
 
+More examples are in `configs/`.
+
 ---
 
 ## 4. prepare and the work directory
 
 `prepare` turns the config into a work directory. Everything of a measurement lives below it, so
 several measurements can run at the same time from one checkout, and nothing is written into the
-code checkout.
+code checkout. (With `input.produce`, `prepare` first sets up the production stage, section 5;
+the steps below then run once the ntuples exist.)
 
 ```mermaid
 flowchart TB
@@ -180,7 +196,7 @@ flowchart TB
     class W data
 ```
 
-Work-directory layout (`workdir.py`):
+Work-directory layout (`setup/workdir.py`):
 
 ```text
 WORKDIR/
@@ -196,28 +212,116 @@ WORKDIR/
   condor/                   job wrapper, submit files, submissions.json
   results/                  normalized rates (merge)
   plots/                    tables and figures (plots)
+  prod/                     only with input.produce: the production stage (section 5)
 ```
 
 Each job has a **key**, the sha1 of what it counts (files, counting options, lumi mask). After a
 change of the config, `prepare --force` keeps the partial results of jobs whose key did not change;
 merge settings never change a key, so re-merging with other settings costs no counting.
 
+The code snapshot is taken when the work dir is prepared. Work dirs prepared before the restructure
+of December 2026 have a snapshot with the old package layout: their results can still be merged and
+plotted, but new jobs need a new work dir.
+
 ---
 
-## 5. A counting job
+## 5. Producing the ntuples
+
+With `input.produce`, `steamrates` makes the classic STEAM EDM ntuples itself: it re-runs an HLT
+menu on RAW data and keeps only the `TriggerResults` of that process. This replaces the legacy
+`Prod/` scripts; the cmsRun configuration is the same, and 20 jobs gave event-by-event identical
+`TriggerResults` (all path decisions and last-module indices) to the legacy production.
+
+You make the HLT configuration yourself with `hltGetConfiguration` (choice of menu, process name,
+HLT prescale column, global tag, customisations: these are physics decisions, and the ConfDB tools
+may change). An example command is in the [README](../README.md) and in `configs/reference.yaml`.
+
+```mermaid
+flowchart TB
+    U["you: hltGetConfiguration<br/>(menu, process, prescale column, GT)"] --> HPY["hlt.py"]
+    HPY --> CFG["meas.yaml<br/>input.produce: raw, hlt_config, output"]
+    CAT["catalog RAW entry<br/>datasets, lumi JSON"] --> P1
+    CFG --> P1["prepare: production stage"]
+    P1 --> FL["RAW files with their lumi sections:<br/>DAS, one query per dataset and run<br/>(production/filelist.py)"]
+    P1 --> HC["hlt.py expanded + STEAM settings<br/>to prod/run_cfg.py<br/>(production/hltconfig.py)"]
+    FL --> JB[("prod/jobs/job_N.json<br/>one per RAW file")]
+    HC --> JB
+    JB --> T["testjob: one job on 100 events, locally"]
+    JB --> S{{"submit --condor<br/>cmsRun prod/run_cfg.py per RAW file"}}
+    S --> NT[("OUTPUT/hlt_N.root<br/>TriggerResults of the re-run menu")]
+    NT --> P2["prepare again: counting stage<br/>complete lumi sections, ntuple list,<br/>catalog entry"]
+    P2 --> C["counting jobs and merge<br/>(sections 6 to 8)"]
+
+    classDef cfg fill:#fff3bf,stroke:#e0a800,color:#000
+    classDef script fill:#d0ebff,stroke:#1c7ed6,color:#000
+    classDef data fill:#e9ecef,stroke:#868e96,color:#000
+    classDef condor fill:#e5dbff,stroke:#7048e8,color:#000
+    class U,HPY,CFG,CAT cfg
+    class P1,FL,HC,T,P2,C script
+    class JB,NT data
+    class S condor
+```
+
+- **File list.** `prepare` asks DAS once per dataset and run for every file with its lumi sections
+  (`dasgoclient -query="file,lumi dataset=... run=..."`, a few seconds per dataset), keeps the files
+  with lumi sections in the lumi JSON and lists each file once. The legacy `createFileList.py` asked
+  once per lumi section (hours) and listed a file once per lumi section it holds. A list made before
+  with `./steamrates filelist` (or `scripts/make_filelist.py`, no cmsenv needed) can be given as
+  `input.produce.file_list`.
+- **run_cfg.py.** `production/hltconfig.py` loads `hlt.py` in a separate process, records facts
+  about the menu (`prod/menu_info.json`: process, global tag, prescale column, ...), applies the
+  settings of the legacy `run_steamflow_cfg.py` (input source, no conditions refresh per run, one
+  thread by default so the HLT prescalers give reproducible results, output = only the
+  `TriggerResults`; optionally a tighter L1 prescale column), and writes the expanded config. The
+  jobs need neither `hlt.py` nor your customisation modules.
+- **Jobs.** One job per RAW file (`files_per_job`), 25-55 min and up to ~3 GB each (flavour
+  `longlunch`, 3 GB requested by default). The jobs read RAW via xrootd with your grid proxy
+  (`batch.proxy`, a copy on AFS) and copy their ntuple to `input.produce.output` themselves
+  (with eossubmit, condor cannot transfer files outside the work dir). Run `testjob` first: it
+  checks the config and prints the wall time, CPU time and peak memory of the test. `submit --local` runs at most 5
+  production jobs, so a large production cannot start on lxplus by mistake.
+- **Complete lumi sections.** The data normalization divides by the number of lumi sections, so a
+  lumi section counts only if all its RAW files were processed, in every dataset. When every
+  production job is done, `prepare` writes `prod/complete_ls.json` (the lumi mask of the counting),
+  `prod/ntuples.txt` and the counting jobs. With failed jobs that cannot be recovered,
+  `prepare --allow-incomplete` leaves the lumi sections of their RAW files out.
+- **Reuse.** `prod/catalog_entry.yaml` is a ready sample catalog entry for the ntuples (menu, CMSSW,
+  process, lumi mask), so other measurements can count them with `input: {ntuples: ID}`.
+
+Production stage layout (`production/produce.py`):
+
+```text
+WORKDIR/prod/
+  hlt.py                    copy of your hlt.py
+  run_cfg.py                the jobs' cmsRun config
+  menu_info.json            process name, global tag, HLT prescale column, ... of the menu
+  inputs/raw_files.json     RAW files with their lumi sections
+  jobs/, logs/, condor/     as for the counting jobs
+  test/                     output of testjob
+  complete_ls.json          written when the counting stage is prepared
+  ntuples.txt
+  catalog_entry.yaml
+```
+
+MC production (GEN-SIM-DIGI-RAW input, no lumi sections) and the common L1+HLT ntuple format are not
+supported yet (see the ToDo list in the README).
+
+---
+
+## 6. A counting job
 
 A job reads its files in chunks of events (default 50 000, which bounds the memory) and fills two
 things at once.
 
 ```mermaid
 flowchart LR
-    F[("input files<br/>of the job")] --> R["reader<br/>readers/edm.py or readers/nano.py"]
-    M["HLT menu from the file's<br/>ParameterSets tree (menu.py)"] -.-> R
+    F[("input files<br/>of the job")] --> R["reader<br/>counting/readers/edm.py or nano.py"]
+    M["HLT menu from the file's<br/>ParameterSets tree (readers/menu.py)"] -.-> R
     R --> CH["chunk of events:<br/>bits, run, LS, weight"]
     LJ["lumi mask (data)"] -.-> SEL
-    CH --> SEL["select events<br/>(lumimask.py)"]
-    SEL --> T["combination table<br/>(patterns.py)"]
-    SEL --> K["old-style counters<br/>(counters.py)"]
+    CH --> SEL["select events<br/>(setup/lumimask.py)"]
+    SEL --> T["combination table<br/>(counting/combinations.py)"]
+    SEL --> K["old-style counters<br/>(counting/counters.py)"]
     SEL --> LS["lumi sections seen<br/>+ LuminosityBlocks tree"]
     T --> P[("partial result<br/>job_N.root")]
     K --> P
@@ -232,9 +336,10 @@ flowchart LR
 ```
 
 - **Readers.** EDM ntuples: `edm::TriggerResults` and the event IDs are decoded from raw bytes with
-  uproot (the byte layouts are documented in `readers/edm.py`); the path names come from the menu
-  stored in the file. NanoAOD: the flat `HLT_*`, `DST_*`, `L1_*`, ... branches; the process of the
-  bits is taken from the branch title, because re-HLT NanoAOD contains the bits of several processes.
+  uproot (the byte layouts are documented in `counting/readers/edm.py`); the path names come from
+  the menu stored in the file. NanoAOD: the flat `HLT_*`, `DST_*`, `L1_*`, ... branches; the process
+  of the bits is taken from the branch title, because re-HLT NanoAOD contains the bits of several
+  processes.
 - **Combination table.** One row per distinct set of fired bits, with `count`, `sumw`, `sumw2`. In
   data, events share few combinations (a few % of the events), so the table is small. In MC almost
   every event is its own row; the table is then a compact per-event bit list.
@@ -256,15 +361,16 @@ flowchart LR
 
 ---
 
-## 6. Running the jobs: local and HTCondor
+## 7. Running the jobs: local and HTCondor
 
-Both executors run the same thing per job: `python3 -m steamrates.jobrun jobs/job_N.json` with the
-code snapshot of the work dir. Only jobs without a valid partial result run, so after a failure you
-fix the cause and repeat the command.
+Both executors run the same thing per job, `python3 -m steamrates.jobs.jobrun jobs/job_N.json`, with
+the code snapshot of the work dir. `jobs/jobrun.py` runs a counting job or, for a production job,
+`cmsRun` in a scratch directory. Only jobs without a valid result run, so after a failure you fix
+the cause and repeat the command.
 
 - **Local** (`submit --local -j N`): N jobs at a time as separate processes; log and attempt record
   (exit code, CPU, memory) per job in `logs/`.
-- **HTCondor** (`submit --condor`, `condor.py`): one cluster per submission, with the `batch`
+- **HTCondor** (`submit --condor`, `jobs/condor.py`): one cluster per submission, with the `batch`
   settings of the config (job flavour, memory, grid proxy, CMSSW area). Work dirs on EOS go through
   the eossubmit schedds automatically (`module load lxbatch/eossubmit` is applied for you).
 
@@ -283,7 +389,10 @@ sequenceDiagram
     U->>S: status: condor_q for this work dir (queued / running / held)
 ```
 
-Job states, as shown by `status` (`jobstatus.py`):
+Production jobs differ in one point: the job copies its ntuple to the output directory itself, and
+only the attempt record and the log come back by condor file transfer.
+
+Job states, as shown by `status` (`jobs/status.py`):
 
 ```mermaid
 stateDiagram-v2
@@ -303,13 +412,18 @@ stateDiagram-v2
 ```
 
 A failed condor job does not go on hold: the wrapper always returns an (empty) partial and the
-attempt record, so `status` shows the exit code and the end of the log. `submit` never resubmits
-jobs that are still queued or running. `run --condor` and `submit --condor --wait` wait until no
-job is queued or running.
+attempt record, so `status` shows the exit code and the end of the log. A production job is done
+when its attempt record shows exit code 0 and its ntuple exists. `submit` never resubmits jobs that
+are still queued or running. `run --condor` and `submit --condor --wait` wait until no job is
+queued or running.
+
+On lxplus, files that condor writes to EOS can show up late on the node that waits for them (seen
+once for more than 5 minutes). `run --condor` then stops before the merge ("no output arrived"):
+check with `status` later and run `merge` once all jobs are done, rather than submitting again.
 
 ---
 
-## 7. merge: from partial results to rates
+## 8. merge: from partial results to rates
 
 The merge streams over the partial results, so its memory is that of one partial's table plus the
 accumulators, independent of the number of jobs (important for a future web server with little
@@ -319,9 +433,9 @@ memory).
 flowchart TB
     ST["status: all jobs done?<br/>(--allow-missing: flag result incomplete)"] --> P1
     P1["pass 1, metadata only:<br/>bits, menu, input files (no file twice),<br/>lumi sections, MC sums, counters"] --> MAPS
-    MAPS["maps.py: datasets, streams, categories,<br/>split datasets, pure-rate references,<br/>excluded paths"] --> P2
-    P2["pass 2, one partial at a time:<br/>table == counters? then add to the<br/>rate accumulator (rates.py)"] --> NORM
-    NORM["normalize.py: scale in Hz per event<br/>(data or MC, section 9)"] --> OUT
+    MAPS["merging/maps.py: datasets, streams,<br/>categories, split datasets,<br/>pure-rate references, excluded paths"] --> P2
+    P2["pass 2, one partial at a time:<br/>table == counters? then add to the<br/>rate accumulator (merging/rates.py)"] --> NORM
+    NORM["merging/normalize.py: scale in Hz per event<br/>(data or MC, section 10)"] --> OUT
     OUT[("results/<br/>summary, paths, datasets, streams,<br/>overlaps (JSON + CSV)")]
     MENU["menu in the ntuples<br/>or merge.datasets / merge.streams files"] -.-> MAPS
     EXC["merge.exclude"] -.-> MAPS
@@ -367,11 +481,14 @@ bit is listed in `excluded_paths.json`.
 that fired but are not in the menu (an error), `Status_OnCPU/OnGPU` equal to the input rate,
 warnings for paths that fire in almost every event.
 
+The merge settings are those of the prepared work dir. To change them, edit the config and run
+`prepare --force` (or `run --force`) again: the jobs are kept, and only the merge runs again.
+
 ---
 
-## 8. Outputs and plots
+## 9. Outputs and plots
 
-`WD/results/` (formats documented in `results.py`):
+`WD/results/` (formats documented in `merging/results.py`):
 
 | File | Content |
 |---|---|
@@ -385,8 +502,8 @@ warnings for paths that fire in almost every event.
 Rates have statistical errors (from Σw²). JSON is meant for a future comparison website, CSV for
 spreadsheets.
 
-`python3 -m steamrates plots WD` (`plots.py`) reads only `results/` and writes PNG + PDF figures and
-an `index.html` gallery to `WD/plots/`:
+`./steamrates plots WD` (`plots.py`) reads only `results/` and writes PNG + PDF figures and an
+`index.html` gallery to `WD/plots/`:
 
 ```mermaid
 flowchart LR
@@ -412,10 +529,10 @@ reused in notebooks (`Results`, `Overlap`, `fig_*`).
 
 ---
 
-## 9. Data vs. MC
+## 10. Data vs. MC
 
 There is one pipeline. A sample's kind only changes the event selection and the normalization
-(`normalize.py`); the scale is in Hz per event (per unit weight for MC).
+(`merging/normalize.py`); the scale is in Hz per event (per unit weight for MC).
 
 | Mode (catalog RAW entry) | Event selection | Scale |
 |---|---|---|
@@ -436,41 +553,47 @@ There is one pipeline. A sample's kind only changes the event selection and the 
 
 ---
 
-## 10. What replaced what
+## 11. What replaced what
 
-| Legacy (see WORKFLOW_original.md) | steamrates |
+The legacy scripts are kept in `legacy/` for comparisons (see legacy/WORKFLOW.md).
+
+| Legacy | steamrates |
 |---|---|
+| `Prod/`: `hltGetConfiguration` → `run_steamflow_cfg.py` with a hard-coded file list → `cmsCondorData.py` | `input.produce`: you still run `hltGetConfiguration`; `prepare`, `testjob`, `submit`, `status` do the rest (same cmsRun settings, identical `TriggerResults`) |
+| `Prod/createFileList.py` (one DAS query per lumi section, files listed several times) | `filelist` / the production `prepare` (one query per dataset and run, each file once, with its lumi sections) |
+| complete lumi sections checked by hand | `prod/complete_ls.json` from the file list and the done jobs |
 | ~10 files with settings (`config_makeCondorJobsData.py`, `config_mergeOutputsData.py`, `triggerstoexclude.py`, ...) | one measurement config + the sample catalog |
 | `Jobs/`, `Results/`, `filesInputData.py` inside the checkout (one measurement at a time) | one work dir per measurement, code snapshot per work dir |
-| `triggerCountsFromTriggerResults.py` (FWLite, ~1k events/s; per-event JSON parsing, map scans) | `count.py` with uproot readers (~16k events/s for EDM); counting ~75× faster in wall time |
+| `triggerCountsFromTriggerResults.py` (FWLite, ~1k events/s; per-event JSON parsing, map scans) | `counting/count.py` with uproot readers (~16k events/s for EDM); counting ~75× faster in wall time |
 | counts per job in CSV, fixed observables | combination table + counters in a ROOT partial; any grouping at merge time |
 | `condorScriptForRatesData.py`, `handleFileTransfer.py` (outputs could get lost silently) | `submit --local / --condor`, `status`; outputs via condor file transfer, failures visible |
-| `mergeOutputs.py` (N_LS summed per job, LS length 23.31) | `merge.py` (distinct LS, explicit normalization, checks) |
+| `mergeOutputs.py` (N_LS summed per job, LS length 23.31) | `merging/merge.py` (distinct LS, explicit normalization, checks) |
 | `STEAM_maps/` + `Menu_HLT.py` (ConfDB, copied by hand) | datasets/streams from the menu stored in the ntuples |
 | maps modes `nomaps` / `somemaps` / `allmaps` | always all groupings; categories from stream names |
-| pure rate against "fired `HLT_` paths" + `triggerstoexclude.py` | pure rate per reference group (section 7) |
+| pure rate against "fired `HLT_` paths" + `triggerstoexclude.py` | pure rate per reference group (section 8) |
 | `Draw.py` | `plots.py` |
 | separate MC scripts | one pipeline, MC normalization modes |
-| no L1 rates | L1 seeds from NanoAOD, with pure rates and overlaps with datasets/streams |
+| no L1 rates | L1 seeds from NanoAOD, with pure rates and overlaps |
+| `Rates/serial_hltDiff.py` | `scripts/serial_hltDiff.py` (unchanged) |
 
-Validated against the legacy workflow: identical total and pure counts for all paths of run 402360
-(1136 files) and, for the datasets and streams whose definitions agree, identical counts for run
-403663. Compared with the online rates of run 403663, most HLT paths and L1 seeds agree within
-the statistical errors; the outliers are understood (e.g. paths seeded by random or calibration
-triggers, which have no events in HLTPhysics samples).
+Validated against the legacy workflow:
+- counting: identical total and pure counts for all paths of run 402360 (1136 files) and, for the
+  datasets and streams whose definitions agree, identical counts for run 403663;
+- production: 20 RAW files of run 403663 (72,779 events), every path decision and last-module index
+  identical to the legacy ntuples, and identical partial results when counting both;
+- online: compared with the online rates of run 403663, most HLT paths and L1 seeds agree within
+  the statistical errors; the outliers are understood (e.g. paths seeded by random or calibration
+  triggers, which have no events in HLTPhysics samples).
 
 ---
 
-## 11. Limitations and open items
+## 12. Limitations and open items
 
-- Step 1 (`Prod/`, producing the EDM ntuples) is unchanged; a `produce` mode is planned, and the
-  common L1+HLT ntuple format may replace it.
-- Per-filter rates need the last-module index per path, which NanoAOD does not store (the EDM
-  ntuples do; not used yet).
-- L1 rates in central NanoAOD are after L1 prescales and masks; unprescaled L1 bits are needed to
-  apply other L1 columns. MC menus have no prescales: prescale application at merge time is planned.
-- Planned: pure rates of paths within their stream, PAG/POG
-  groups, per-LS luminosity/prescale weights, event sizes for bandwidths, the merge as a batch job
-  (for a web server), combining several work dirs (e.g. pT-binned MC).
-- HTCondor submission has been tested from EOS work dirs (eossubmit); AFS work dirs are expected to
-  work the same way but have not been tested yet.
+The list of open items and known limitations is kept in one place: the
+[ToDo section of the README](../README.md#todo). Limitations that come from the inputs:
+
+- Per-filter rates need the last-module index per path. The EDM ntuples have it (not used yet);
+  NanoAOD does not store it.
+- L1 bits in central NanoAOD are after the L1 prescales and masks; other L1 columns need unprescaled
+  L1 bits.
+- MC menus have no prescales, so prescales have to be applied at merge time (planned).
